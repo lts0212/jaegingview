@@ -219,6 +219,29 @@ dialog::backdrop{background:#0009}
     </form>
     <div class="table num" id="moneylist"></div>
   </section>
+  <section aria-labelledby="dh">
+    <div class="row head"><h2 id="dh">카드로 낼 돈</h2></div>
+    <div class="qty">
+      <p class="dim">앞으로 낼 카드값</p>
+      <p class="big num" id="cardsum"></p>
+      <p class="dim num" id="cardmonth"></p>
+      <button id="editcard" style="margin-top:6px">낼 돈 직접 맞추기</button>
+      <form id="setcard" class="row" style="margin-top:6px" hidden>
+        <input name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="앞으로 낼 카드값" placeholder="앞으로 낼 금액" style="width:160px" required>
+        <button class="primary">이 금액으로 맞추기</button>
+      </form>
+    </div>
+    <p class="dim" style="margin-bottom:6px">카드를 쓰면 여기에 쌓이고, 현금은 카드값을 낼 때 줄어들어.</p>
+    <form id="card" class="row">
+      <select name="kind" aria-label="종류" style="width:auto"><option value="use">카드로 씀</option><option value="pay">카드값 냄</option></select>
+      <input name="amount" type="number" min="0" step="any" inputmode="decimal" aria-label="금액 (원)" placeholder="금액 (원)" style="width:140px" required>
+      <input name="memo" maxlength="60" aria-label="어디에" placeholder="어디에 (선택)" style="width:160px">
+      <input name="date" type="date" aria-label="날짜" style="width:auto" required>
+      <label class="row dim" id="cardcash" hidden><input type="checkbox" name="cash" checked>현금에서도 빼기</label>
+      <button class="primary">적기</button>
+    </form>
+    <div class="table num" id="cardlist"></div>
+  </section>
   <section aria-labelledby="sh">
     <div class="row head"><h2 id="sh">주식</h2><button class="primary" id="addstock">주식 추가</button></div>
     <div class="table num" id="stocklist"></div>
@@ -376,7 +399,7 @@ const DEFAULTS=()=>({
   calc:{product:'BTCUSDT',side:'1',balance:'',risk:'1',entry:'',stop:'',target:'',fee:'',lev:''},
   checks:['큰 시간대 추세를 확인했다','손절 가격을 먼저 정했다','감당할 손실 안에서 수량을 계산했다','중요한 경제 발표 시간을 확인했다','급하게 따라 들어가는 게 아니다'].map(text=>({text,on:false})),
   trades:[], cash:[], view:'trade', charts:[],
-  wealth:{money:[],stocks:[],savings:[],useFut:true,fx:null,hist:{}}
+  wealth:{money:[],cards:[],stocks:[],savings:[],useFut:true,fx:null,hist:{}}
 });
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
@@ -411,9 +434,10 @@ function clean(raw){
   for(const c of Array.isArray(raw.charts)?raw.charts:[]) if(c&&TV_SYMBOL.test(s(c.symbol))&&s(c.name)&&!out.charts.some(x=>x.symbol===c.symbol)) out.charts.push({symbol:c.symbol,name:c.name.slice(0,40)});
   if(out.charts.some(c=>'c:'+c.symbol===raw.chart)) out.chart=raw.chart;
   const w=raw.wealth&&typeof raw.wealth==='object'?raw.wealth:{}, list=k=>(Array.isArray(w[k])?w[k]:[]).filter(Boolean);
-  const cur=v=>v==='USD'?'USD':'KRW', isDay=v=>/^\d{4}-\d\d-\d\d$/.test(v), pos=v=>finite(v)&&v>0;
+  const cur=v=>v==='USD'?'USD':'KRW', isDay=v=>/^\d{4}-\d\d-\d\d$/.test(v), pos=v=>finite(v)&&v>0, clock=v=>/^\d\d:\d\d$/.test(v)?v:'';
   out.wealth={
-    money:list('money').filter(m=>finite(m.amount)&&m.amount!==0&&isDay(m.date)).map(m=>({id:newId(),date:m.date,amount:m.amount,cur:cur(m.cur),memo:s(m.memo).slice(0,100)})),
+    money:list('money').filter(m=>finite(m.amount)&&m.amount!==0&&isDay(m.date)).map(m=>({id:newId(),date:m.date,amount:m.amount,cur:cur(m.cur),at:clock(m.at),memo:s(m.memo).slice(0,100)})),
+    cards:list('cards').filter(c=>finite(c.amount)&&c.amount!==0&&isDay(c.date)).map(c=>({id:newId(),date:c.date,at:clock(c.at),amount:c.amount,memo:s(c.memo).slice(0,100),kind:['use','pay','adj'].includes(c.kind)?c.kind:'use'})),
     stocks:list('stocks').filter(x=>pos(x.qty)&&s(x.name)).map(x=>({id:newId(),name:x.name.slice(0,60),sym:/^[A-Z0-9]+$/.test(s(x.sym))?x.sym:'',cur:cur(x.cur),qty:x.qty,avg:pos(x.avg)?x.avg:null,price:pos(x.price)?x.price:null})),
     savings:list('savings').filter(x=>finite(x.amount)&&x.amount>=0&&s(x.name)).map(x=>({id:newId(),name:x.name.slice(0,60),amount:x.amount})),
     useFut:w.useFut!==false,
@@ -940,7 +964,7 @@ const PARTS=[['money','현금','--c1'],['stocks','주식','--c2'],['savings','�
 const won=n=>{const r=Math.round(n);return (r<0?'-':'')+Math.abs(r).toLocaleString('ko-KR')+'원'};
 const money=(n,cur)=>cur==='USD'?usd(n):won(n);
 const plus=(n,f)=>(n>0?'+':'')+f(n);
-const counts=s=>`매매 ${s.trades.length}개, 현금 기록 ${s.wealth.money.length}개, 주식 ${s.wealth.stocks.length}개, 적금 ${s.wealth.savings.length}개`;
+const counts=s=>`매매 ${s.trades.length}개, 현금 기록 ${s.wealth.money.length}개, 카드 기록 ${s.wealth.cards.length}개, 주식 ${s.wealth.stocks.length}개, 적금 ${s.wealth.savings.length}개`;
 let quotes={}, quoteAt=0, quoteBusy=false, quoteFail=false, fxTry=0, showAllMoney=false, hist=null, histLoading=false;
 const fx=()=>state.wealth.fx?state.wealth.fx.rate:null;
 // cur 돈을 원으로. 환율이 없으면 null
@@ -1007,7 +1031,7 @@ const histTotal=h=>h[0]+h[1]+h[2]+(state.wealth.useFut?h[3]:0);
 
 function drawWealth(){
   const w=state.wealth, n=wealthNow(), today=nowLocal().slice(0,10);
-  const any=w.money.length||w.stocks.length||w.savings.length||(w.useFut&&state.cash.length);
+  const any=w.money.length||w.cards.length||w.stocks.length||w.savings.length||(w.useFut&&state.cash.length);
   $('usefut').checked=w.useFut;$('futbox').hidden=!w.useFut;
   // 시세를 다 받은 때만 오늘 값을 남긴다. 선물을 꺼 두면 그날 선물 값은 전에 적힌 값을 둔다
   if(any&&!n.miss.length){
@@ -1019,6 +1043,7 @@ function drawWealth(){
   if(!any) top.push(el('p',{className:'dim',textContent:'아래에 현금, 주식, 적금을 적으면 여기에 모두 더해서 보여줘. 있는 것만 적어도 돼.'}));
   else{
     top.push(el('p',{className:'total',textContent:won(n.total)}));
+    if(cardOwed()>0) top.push(el('p',{className:'dim',textContent:`카드로 낼 돈 ${won(cardOwed())}을 빼면 `},el('b',{textContent:won(n.total-cardOwed())})));
     const before=Object.keys(w.hist).filter(d=>d<today).sort().pop();
     if(before&&!n.miss.length){
       const d=n.total-histTotal(w.hist[before]);
@@ -1035,7 +1060,7 @@ function drawWealth(){
   }
   $('wealthtop').replaceChildren(...top);
   $('fxnote').replaceChildren(...(fx()?[`1달러 = ${fmt(fx())}원으로 계산. `,el('a',{href:'https://www.exchangerate-api.com',target:'_blank',rel:'noopener',textContent:'Rates By Exchange Rate API',style:'color:inherit'})]:['환율을 아직 못 받았어. 달러 자산은 환율을 받은 다음에 더해져.']));
-  drawHist();
+  drawHist();drawCards();
 
   // 현금
   const u=moneyLeft('USD'), k=moneyLeft('KRW');
@@ -1128,6 +1153,44 @@ function moveCash(pay,amount,cur,memo){
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
 const formErr=(form,msg)=>{const p=form.querySelector('[data-err]');p.textContent=msg||'';p.hidden=!msg};
 const NO_FX='환율을 아직 못 받아서 다른 돈으로 바꿀 수 없어. 잠시 뒤에 다시 하거나 같은 돈 종류를 골라 줘.';
+
+/* ---------- 카드로 낼 돈 ---------- */
+// kind: use 쓴 돈(취소는 음수), pay 카드값 냄(음수), adj 직접 맞춤
+const cardOwed=()=>state.wealth.cards.reduce((s,c)=>s+c.amount,0);
+function addCard(date,amount,memo,kind,at=''){if(amount)state.wealth.cards.push({id:newId(),date,at,amount,memo,kind})}
+// 카드값을 내면 낼 돈을 줄인다. 적기 전부터 있던 카드값이 섞일 수 있어서 0 아래로는 안 내린다
+function payCard(date,amount,memo,at=''){addCard(date,-Math.min(amount,Math.max(0,cardOwed())),memo,'pay',at)}
+let showAllCards=false;
+function drawCards(){
+  const w=state.wealth, month=nowLocal().slice(0,7);
+  $('cardsum').textContent=won(cardOwed());
+  $('cardmonth').textContent=`이번 달 카드로 쓴 돈 ${won(w.cards.filter(c=>c.kind==='use'&&c.date.startsWith(month)).reduce((s,c)=>s+c.amount,0))}`;
+  const list=[...w.cards].reverse().sort((a,b)=>(b.date+b.at).localeCompare(a.date+a.at)), shown=showAllCards?list:list.slice(0,10);
+  $('cardlist').replaceChildren(...(list.length?[table([['날짜'],['금액','r'],['어디에'],['']],shown.map(c=>el('tr',{},td(c.date),td(plus(c.amount,won),'r'),td(c.memo,'memo'),
+    el('td',{},el('button',{className:'quiet',textContent:'삭제',onclick(){if(confirm('이 카드 기록을 지울까? 현금은 바뀌지 않아.')){w.cards=w.cards.filter(y=>y.id!==c.id);save();drawAssets()}}})))))]
+    :[el('p',{className:'empty',textContent:'카드로 쓴 돈을 적으면 여기에 쌓여. 신용카드를 안 쓰면 비워 둬도 돼.'})]),
+    ...(list.length>10?[el('button',{className:'quiet',textContent:showAllCards?'접기':`모두 보기 (${list.length}개)`,onclick(){showAllCards=!showAllCards;drawAssets()}})]:[]));
+}
+const cf=$('card');
+cf.elements.kind.onchange=()=>{$('cardcash').hidden=cf.elements.kind.value!=='pay'};
+cf.onsubmit=e=>{
+  e.preventDefault();
+  const f=cf.elements, amount=Number(f.amount.value), date=f.date.value, memo=f.memo.value.trim();
+  if(!(amount>0)){toast('금액은 0보다 커야 해.');return}
+  if(f.kind.value==='pay'){
+    payCard(date,amount,memo||'카드값 냄');
+    if(f.cash.checked) state.wealth.money.push({id:newId(),date,at:'',amount:-amount,cur:'KRW',memo:memo||'카드값'});
+  }else addCard(date,amount,memo,'use');
+  f.amount.value=f.memo.value='';save();drawAssets();
+};
+$('editcard').onclick=()=>{const f=$('setcard');f.hidden=!f.hidden;if(!f.hidden)f.elements.amount.focus()};
+$('setcard').onsubmit=e=>{
+  e.preventDefault();
+  const f=e.target.elements, want=Number(f.amount.value);
+  if(f.amount.value===''||!(want>=0)){toast('금액은 0 이상으로 적어 줘.');return}
+  addCard(nowLocal().slice(0,10),want-cardOwed(),'낼 돈 맞춤','adj');
+  f.amount.value='';e.target.hidden=true;save();drawAssets();toast('카드로 낼 돈을 맞췄어: '+won(want));
+};
 
 /* 종목 찾기 */
 const KO={'005930':'삼성전자','000660':'SK하이닉스','005380':'현대차','035420':'네이버','066570':'LG전자','009150':'삼성전기','042700':'한미반도체','069500':'KODEX 200',
@@ -1273,7 +1336,7 @@ $('theme').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();a
 
 function drawAll(){applyTheme();drawChartControls();drawIndicators();drawChecks();fillCalc();drawJournal();drawChart()}
 if(innerWidth<700) $('indbox').open=false;
-$('cash').elements.date.value=$('money').elements.date.value=nowLocal().slice(0,10);
+$('cash').elements.date.value=$('money').elements.date.value=cf.elements.date.value=nowLocal().slice(0,10);
 setView(view);
 drawAll();
 </script>
