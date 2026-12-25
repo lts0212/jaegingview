@@ -44,7 +44,12 @@ header h1{margin-right:auto}
 main{display:grid;grid-template-columns:minmax(0,1fr) 370px;gap:14px;padding-bottom:40px;align-items:start}
 section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
 .side{display:grid;gap:14px}
-#journal,#assets section{grid-column:1/-1}
+#journal,#assets section,#budget>section{grid-column:1/-1}
+#bgroups{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;align-items:start}
+.budget td{padding:6px 8px}
+.budget .item-name{white-space:normal;width:100%}
+.budget .amount{width:128px;text-align:right}
+.budget .sub td{font-weight:700;border-bottom-color:var(--accent)}
 #futbox{display:contents}
 nav{max-width:1680px;margin:0 auto 12px;padding-inline:16px;display:flex;gap:6px}
 nav button{font-weight:700;padding-inline:20px}
@@ -279,6 +284,41 @@ dialog::backdrop{background:#0009}
   </div>
 </main>
 
+<main id="budget" hidden>
+  <section aria-labelledby="bmonth">
+    <div class="row head"><div class="row"><button id="bprev" aria-label="지난달">◀</button><h2 id="bmonth" aria-live="polite"></h2><button id="bnext" aria-label="다음 달">▶</button></div><button class="primary" id="badd">항목 추가</button></div>
+    <div class="stats num" id="bstats"></div>
+    <div class="row"><button class="primary" id="bcopy" hidden></button><button id="bphoto">캡처 올리기</button><input id="bimage" type="file" accept="image/*" hidden><button id="bsheet">구글 시트 붙여넣기</button><button id="bload">가계부 파일 불러오기</button><input id="bfile" type="file" accept="application/json,.json" hidden></div>
+    <p class="dim" style="margin-top:8px">금액을 누르면 바로 고칠 수 있어. 가계부는 자산관리의 현금과 따로 계산해.</p>
+  </section>
+  <div id="bgroups"></div>
+</main>
+
+<dialog id="gdlg" aria-labelledby="gt">
+  <form id="bitem" class="grid2">
+    <h2 class="wide" id="gt"></h2>
+    <label class="f">종류<select name="type"><option value="out">지출</option><option value="in">수입</option></select></label>
+    <label class="f">금액 (원)<input name="amount" type="number" step="any" inputmode="decimal" required></label>
+    <label class="f wide">이름<input name="name" maxlength="60" placeholder="예: 통신요금" required></label>
+    <label class="f">누구 것<input name="group" maxlength="30" list="bgroupnames" placeholder="예: 공용"></label>
+    <label class="f">묶음 (선택)<input name="sub" maxlength="30" list="bsubnames" placeholder="예: 대출이자"></label>
+    <datalist id="bgroupnames"></datalist><datalist id="bsubnames"></datalist>
+    <label class="f wide">메모 (선택)<input name="memo" maxlength="100" placeholder="예: 신한, 매월 말일"></label>
+    <label class="check wide"><input type="checkbox" name="fixed" checked><span>다음 달에도 가져오기<span class="dim" style="display:block">이번 달에만 나가는 돈이면 꺼 둬.</span></span></label>
+    <p class="warn wide" data-err hidden></p>
+    <div class="row wide" style="justify-content:flex-end"><button type="button" class="quiet" id="bdelete" style="margin-right:auto">삭제</button><button type="button" data-close>취소</button><button class="primary">저장</button></div>
+  </form>
+</dialog>
+<dialog id="pdlg" aria-labelledby="pt">
+  <form id="bpaste">
+    <h2 id="pt" style="margin-bottom:6px"></h2>
+    <p class="dim" id="phelp">시트에서 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 골라 복사한 다음, 아래 칸에 붙여넣어.</p>
+    <textarea name="text" rows="5" aria-label="시트 내용" placeholder="여기에 붙여넣어" style="margin:8px 0"></textarea>
+    <div id="bpreview"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" data-close>취소</button><button class="primary">넣기</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlg" aria-labelledby="dt">
   <form id="trade" class="grid2">
     <h2 class="wide" id="dt"></h2>
@@ -399,6 +439,7 @@ const DEFAULTS=()=>({
   calc:{product:'BTCUSDT',side:'1',balance:'',risk:'1',entry:'',stop:'',target:'',fee:'',lev:''},
   checks:['큰 시간대 추세를 확인했다','손절 가격을 먼저 정했다','감당할 손실 안에서 수량을 계산했다','중요한 경제 발표 시간을 확인했다','급하게 따라 들어가는 게 아니다'].map(text=>({text,on:false})),
   trades:[], cash:[], view:'trade', charts:[],
+  budget:{},
   wealth:{money:[],cards:[],stocks:[],savings:[],useFut:true,fx:null,hist:{}}
 });
 const $=id=>document.getElementById(id);
@@ -430,7 +471,8 @@ function clean(raw){
       closeAt:closed?t.closeAt:'',exit:closed?t.exit:null,stop:finite(t.stop)&&t.stop>0?t.stop:null,fee:finite(t.fee)?t.fee:0,
       memo:s(t.memo).slice(0,1000),checks:s(t.checks).slice(0,20)});
   }
-  out.view=raw.view==='assets'?'assets':'trade';
+  out.view=['assets','budget'].includes(raw.view)?raw.view:'trade';
+  out.budget=raw.budget||{}; // 아래 가계부 코드가 준비된 다음 cleanBudget으로 거른다
   for(const c of Array.isArray(raw.charts)?raw.charts:[]) if(c&&TV_SYMBOL.test(s(c.symbol))&&s(c.name)&&!out.charts.some(x=>x.symbol===c.symbol)) out.charts.push({symbol:c.symbol,name:c.name.slice(0,40)});
   if(out.charts.some(c=>'c:'+c.symbol===raw.chart)) out.chart=raw.chart;
   const w=raw.wealth&&typeof raw.wealth==='object'?raw.wealth:{}, list=k=>(Array.isArray(w[k])?w[k]:[]).filter(Boolean);
@@ -876,10 +918,11 @@ let view=state.view, prices={}, priceFail=false, priceTimer=null, priceBusy=fals
 const cashTotal=()=>state.cash.reduce((s,c)=>s+c.amount,0);
 function setView(v){
   view=v;if(state.view!==v){state.view=v;save()}
-  $('tradeview').hidden=v!=='trade';$('assets').hidden=v!=='assets';
-  seg($('views'),[['trade','매매'],['assets','자산관리']],view,setView);
+  $('tradeview').hidden=v!=='trade';$('assets').hidden=v!=='assets';$('budget').hidden=v!=='budget';
+  seg($('views'),[['trade','매매'],['assets','자산관리'],['budget','가계부']],view,setView);
   clearInterval(priceTimer);
   if(v==='assets'){drawAssets();refreshAll();priceTimer=setInterval(refreshAll,5000)}
+  else if(v==='budget') drawBudget();
   else if(chartWaiting) drawChart();
   scrollTo(0,0);
 }
@@ -964,7 +1007,7 @@ const PARTS=[['money','현금','--c1'],['stocks','주식','--c2'],['savings','�
 const won=n=>{const r=Math.round(n);return (r<0?'-':'')+Math.abs(r).toLocaleString('ko-KR')+'원'};
 const money=(n,cur)=>cur==='USD'?usd(n):won(n);
 const plus=(n,f)=>(n>0?'+':'')+f(n);
-const counts=s=>`매매 ${s.trades.length}개, 현금 기록 ${s.wealth.money.length}개, 카드 기록 ${s.wealth.cards.length}개, 주식 ${s.wealth.stocks.length}개, 적금 ${s.wealth.savings.length}개`;
+const counts=s=>`매매 ${s.trades.length}개, 현금 기록 ${s.wealth.money.length}개, 카드 기록 ${s.wealth.cards.length}개, 주식 ${s.wealth.stocks.length}개, 적금 ${s.wealth.savings.length}개, 가계부 ${Object.keys(s.budget).length}달`;
 let quotes={}, quoteAt=0, quoteBusy=false, quoteFail=false, fxTry=0, showAllMoney=false, hist=null, histLoading=false;
 const fx=()=>state.wealth.fx?state.wealth.fx.rate:null;
 // cur 돈을 원으로. 환율이 없으면 null
@@ -1317,6 +1360,320 @@ $('delchart').onclick=()=>{
   state.chart=PRODUCTS[state.calc.product].chart;save();drawChartControls();drawChart();
 };
 
+/* ---------- 가계부 ---------- */
+// state.budget = {'2026-11':[{id,type:'in'|'out',group,sub,name,amount,memo,fixed}]}  fixed = 다음 달에도 가져올 항목
+const MONTH=/^\d{4}-(0[1-9]|1[0-2])$/, BUDGET_FILE='trading-note-budget';
+let bMonth=nowLocal().slice(0,7), bEdit=null, bPasted=null;
+const monthName=m=>`${m.slice(0,4)}년 ${Number(m.slice(5))}월`;
+const monthMove=(m,n)=>{const d=new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5))-1+n,1));return d.toISOString().slice(0,7)};
+const bSum=(list,type)=>list.filter(x=>x.type===type).reduce((s,x)=>s+x.amount,0);
+function cleanItems(list){
+  const s=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
+  return (Array.isArray(list)?list:[]).filter(x=>x&&finite(x.amount)&&s(x.name,60)).map(x=>({id:newId(),type:x.type==='in'?'in':'out',group:s(x.group,30)||'기타',sub:s(x.sub,30),name:s(x.name,60),amount:x.amount,memo:s(x.memo,100),fixed:x.fixed!==false}));
+}
+function cleanBudget(raw){
+  return Object.fromEntries(Object.entries(raw&&typeof raw==='object'?raw:{}).filter(([m])=>MONTH.test(m)).map(([m,l])=>[m,cleanItems(l)]).filter(([,l])=>l.length));
+}
+function drawBudget(){
+  if(view!=='budget') return;
+  const list=state.budget[bMonth]||[], inn=bSum(list,'in'), out=bSum(list,'out'), before=Object.keys(state.budget).filter(m=>m<bMonth).sort().pop();
+  $('bmonth').textContent=monthName(bMonth);
+  const old=before?state.budget[before]:null;
+  const diff=(now,type)=>old&&list.length?`${monthName(before).slice(6)}보다 ${plus(now-bSum(old,type),won)}`:'';
+  $('bstats').replaceChildren(stat('수입',won(inn),'',diff(inn,'in')),stat('지출',won(out),'',diff(out,'out')),stat('남은 돈',won(inn-out),tone(inn-out),inn>0&&out>inn?'지출이 수입보다 많아':''));
+  $('bcopy').hidden=!old||!!list.length;
+  if(old) $('bcopy').textContent=`${monthName(before)} 항목 그대로 가져오기`;
+  // 지출이 있는 묶음을 먼저, 기타는 맨 뒤
+  const names=[...new Set([...list.filter(x=>x.type==='out'),...list].map(x=>x.group))].sort((a,b)=>(a==='기타')-(b==='기타'));
+  $('bgroups').replaceChildren(...(list.length?names.map(g=>{
+    const mine=list.filter(x=>x.group===g), gi=bSum(mine,'in'), go=bSum(mine,'out');
+    const rows=[], subs=new Set();
+    const row=x=>{
+      const amount=el('input',{value:fmt(x.amount),inputMode:'numeric',className:'num amount',onfocus(){this.select()},onchange(){
+        const t=this.value.replace(/[^\d.-]/g,''), v=Number(t);
+        if(t===''||!Number.isFinite(v)){toast('금액은 숫자로 적어 줘.');this.value=fmt(x.amount);return}
+        x.amount=v;save();drawBudget();
+      }});
+      amount.setAttribute('aria-label',x.name+' 금액');
+      return el('tr',{},el('td',{className:'item-name'},el('div',{textContent:x.name}),el('div',{className:'dim',textContent:[x.type==='in'?'수입':'',x.memo,x.fixed?'':'이번 달만'].filter(Boolean).join(' · ')})),
+        el('td',{className:'r'},amount),el('td',{},el('button',{className:'quiet',textContent:'수정',onclick:()=>openItem(x)})));
+    };
+    for(const x of [...mine.filter(x=>x.type==='in'),...mine.filter(x=>x.type==='out')]){
+      if(!x.sub){rows.push(row(x));continue}
+      if(subs.has(x.sub)) continue;
+      subs.add(x.sub);
+      const part=mine.filter(y=>y.sub===x.sub);
+      rows.push(el('tr',{className:'sub'},td(x.sub),td(won(bSum(part,'out')||bSum(part,'in')),'r num'),td('')),...part.map(row));
+    }
+    return el('section',{},el('div',{className:'row head',style:'margin-bottom:4px'},el('h2',{textContent:g}),el('button',{className:'quiet',textContent:'이름 바꾸기',onclick:()=>renameGroup(g)})),
+      el('p',{className:'num'},...(go||!gi?['지출 ',el('b',{textContent:won(go)}),el('span',{className:'dim',textContent:out>0?` (전체의 ${fmt(go/out*100,1)}%)`:''})]:[]),...(gi?[go?', 수입 ':'수입 ',el('b',{textContent:won(gi)})]:[])),
+      el('div',{className:'table'},el('table',{className:'budget'},el('tbody',{},...rows))));
+  }):[el('section',{},el('p',{className:'empty',textContent:'이 달에는 적은 게 없어. 구글 시트에서 가져오거나 항목을 하나씩 추가해 줘.'}),
+    ...Object.keys(state.budget).sort().reverse().slice(0,6).map(m=>el('button',{textContent:monthName(m)+' 보기',style:'margin-right:6px',onclick(){bMonth=m;drawBudget()}})))]));
+}
+$('bprev').onclick=()=>{bMonth=monthMove(bMonth,-1);drawBudget()};
+$('bnext').onclick=()=>{bMonth=monthMove(bMonth,1);drawBudget()};
+$('bcopy').onclick=()=>{
+  const before=Object.keys(state.budget).filter(m=>m<bMonth).sort().pop();
+  const items=cleanItems(state.budget[before].filter(x=>x.fixed));
+  if(!items.length){toast('매달 나가는 항목이 없어서 가져올 게 없어.');return}
+  state.budget[bMonth]=items;save();drawBudget();toast('가져왔어. 바뀐 금액만 눌러서 고쳐 줘.');
+};
+function renameGroup(g){
+  const name=(prompt(`'${g}'을(를) 뭐라고 바꿀까? 모든 달에서 같이 바뀌어.`,g)||'').trim().slice(0,30);
+  if(!name||name===g) return;
+  for(const l of Object.values(state.budget)) for(const x of l) if(x.group===g) x.group=name;
+  save();drawBudget();
+}
+
+const gf=$('bitem');
+function openItem(x=null){
+  bEdit=x;formErr(gf);gf.reset();
+  $('gt').textContent=x?'항목 수정':`${monthName(bMonth)} 항목 추가`;$('bdelete').hidden=!x;
+  const all=Object.values(state.budget).flat(), options=k=>[...new Set(all.map(y=>y[k]).filter(Boolean))].map(v=>el('option',{value:v}));
+  $('bgroupnames').replaceChildren(...options('group'));$('bsubnames').replaceChildren(...options('sub'));
+  if(x){for(const k of ['type','group','sub','name','amount','memo']) gf.elements[k].value=x[k];gf.elements.fixed.checked=x.fixed}
+  $('gdlg').showModal();
+}
+$('badd').onclick=()=>openItem();
+gf.onsubmit=e=>{
+  e.preventDefault();
+  const f=gf.elements, [x]=cleanItems([{type:f.type.value,group:f.group.value,sub:f.sub.value,name:f.name.value,amount:f.amount.value===''?NaN:Number(f.amount.value),memo:f.memo.value,fixed:f.fixed.checked}]);
+  if(!x) return formErr(gf,'이름과 금액을 적어 줘.');
+  if(bEdit) Object.assign(bEdit,{...x,id:bEdit.id}); else (state.budget[bMonth]=state.budget[bMonth]||[]).push(x);
+  save();$('gdlg').close();drawBudget();
+};
+$('bdelete').onclick=()=>{
+  if(!confirm(`${bEdit.name}을(를) 이 달에서 지울까?`)) return;
+  const l=state.budget[bMonth].filter(x=>x!==bEdit);
+  if(l.length) state.budget[bMonth]=l; else delete state.budget[bMonth];
+  save();$('gdlg').close();drawBudget();
+};
+
+/* 구글 시트 표 읽기 */
+// 합친 칸은 HTML로 붙여넣을 때만 알 수 있어서 HTML을 먼저 쓴다
+function gridFromHtml(html){
+  const table=new DOMParser().parseFromString(html,'text/html').querySelector('table');
+  if(!table) return null;
+  const grid=[];
+  [...table.rows].forEach((tr,r)=>{
+    grid[r]=grid[r]||[];let c=0;
+    for(const cell of tr.cells){
+      while(grid[r][c]!==undefined) c++;
+      const text=cell.textContent.replace(/\s+/g,' ').trim();
+      for(let i=0;i<(cell.rowSpan||1);i++) for(let j=0;j<(cell.colSpan||1);j++){grid[r+i]=grid[r+i]||[];grid[r+i][c+j]=j?'':text}
+      c+=cell.colSpan||1;
+    }
+  });
+  return grid;
+}
+const gridFromText=t=>t.replace(/\r/g,'').split('\n').map(l=>l.split('\t').map(c=>c.trim()));
+function readSheet(grid){
+  const cell=(r,c)=>c>=0&&grid[r]&&grid[r][c]||'';
+  const money=v=>{const t=v.replace(/[₩￦\\,\s원]/g,'');return /^-?\d+(\.\d+)?$/.test(t)?Number(t):null};
+  const head=grid.findIndex(r=>r&&r.includes('수입')&&r.includes('지출'));
+  if(head<0) return null;
+  const ci=grid[head].indexOf('수입'), co=grid[head].indexOf('지출'), first=Math.min(ci,co), memoAt=Math.max(ci,co)+1;
+  const items=[], totals={};let group='';
+  for(let r=head+1;r<grid.length;r++){
+    const g=cell(r,first-3), sub=cell(r,first-2), label=cell(r,first-1), inn=money(cell(r,ci)), out=money(cell(r,co));
+    if(/총액|합계|^잔액/.test(g||sub||label)){if(inn!==null)totals.in??=inn;if(out!==null)totals.out??=out;if(/잔액/.test(g||sub||label))break;continue}
+    if(g) group=g;
+    if(inn===null&&out===null) continue;
+    // 이름 칸이 비어 있으면 묶음 칸의 글자가 항목 이름이다
+    const name=label||sub||g;if(!name) continue;
+    const base={group:label||sub?group:'기타',sub:label?sub:'',name,memo:cell(r,memoAt)};
+    if(!label&&!sub) group='';
+    if(inn!==null) items.push({...base,type:'in',amount:inn});
+    if(out!==null) items.push({...base,type:'out',amount:out});
+  }
+  return {items:cleanItems(items),totals};
+}
+const pf=$('bpaste');
+function showPasted(grid){
+  bPasted=grid&&readSheet(grid);
+  const box=$('bpreview'), ok=bPasted&&bPasted.items.length;
+  pf.querySelector('.primary').disabled=!ok;
+  if(!ok){box.replaceChildren(el('p',{className:'warn',textContent:pf.elements.text.hidden?'표를 못 읽었어. 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 다 나오게, 너무 작지 않게 캡처해 줘.':'표를 못 읽었어. 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 복사해 줘.'}));return}
+  const {items,totals}=bPasted, inn=bSum(items,'in'), out=bSum(items,'out');
+  const same=(a,b)=>a===undefined?'':Math.abs(a-b)<1?' (시트 합계와 같아)':` (시트 합계 ${won(a)}과 달라)`;
+  const wrong=(totals.in!==undefined&&Math.abs(totals.in-inn)>=1)||(totals.out!==undefined&&Math.abs(totals.out-out)>=1);
+  box.replaceChildren(el('p',{textContent:`${items.length}개 항목을 읽었어.`}),el('p',{className:'num',textContent:`수입 ${won(inn)}${same(totals.in,inn)}`}),el('p',{className:'num',textContent:`지출 ${won(out)}${same(totals.out,out)}`}),
+    ...(wrong?[el('p',{className:'warn',textContent:'합계가 달라. 아래에서 빠지거나 틀린 줄이 없는지 확인해 줘.'})]:[]),
+    ...(!wrong&&(totals.in===undefined||totals.out===undefined)?[el('p',{className:'warn',textContent:'시트의 합계를 못 찾아서 맞는지 비교하지 못했어. 아래 금액을 확인해 줘.'})]:[]),
+    ...(pf.elements.text.hidden?[el('p',{className:'dim',textContent:'한글 이름은 가끔 한 글자씩 틀릴 수 있어. 넣은 다음에도 고칠 수 있어.'})]:[]),
+    el('div',{className:'table',style:'max-height:34vh;overflow-y:auto'},el('table',{},el('tbody',{},...items.map(x=>el('tr',{},el('td',{style:'white-space:normal'},el('div',{textContent:x.name}),el('div',{className:'dim',textContent:[x.group,x.sub,x.memo].filter(Boolean).join(' · ')})),td((x.type==='in'?'+':'')+fmt(x.amount),'r num')))))),
+    ...(state.budget[bMonth]?[el('p',{className:'warn',textContent:`${monthName(bMonth)}에 적어 둔 ${state.budget[bMonth].length}개는 이 내용으로 바뀌어.`})]:[]));
+}
+let bJob=null;
+function openPaste(photo){
+  pf.reset();bPasted=null;$('bpreview').replaceChildren();pf.querySelector('.primary').disabled=true;
+  pf.elements.text.hidden=photo;
+  $('pt').textContent=monthName(bMonth)+(photo?'에 캡처 넣기':'에 시트 붙여넣기');
+  $('phelp').textContent=photo?`사진은 이 기기 안에서만 읽어. ${monthName(bMonth)} 것이 아니면 취소하고 ◀ ▶로 달을 먼저 옮겨 줘.`:'시트에서 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 골라 복사한 다음, 아래 칸에 붙여넣어.';
+  $('pdlg').showModal();
+}
+$('bsheet').onclick=()=>openPaste(false);
+pf.elements.text.onpaste=e=>{
+  const d=e.clipboardData;if(!d) return;
+  const html=d.getData('text/html'), grid=html&&gridFromHtml(html);
+  if(grid){e.preventDefault();pf.elements.text.value=d.getData('text/plain');showPasted(grid)}
+};
+pf.elements.text.oninput=()=>showPasted(gridFromText(pf.elements.text.value));
+pf.onsubmit=e=>{
+  e.preventDefault();
+  if(!bPasted||!bPasted.items.length) return;
+  state.budget[bMonth]=bPasted.items;save();$('pdlg').close();drawBudget();toast(monthName(bMonth)+' 가계부를 넣었어.');
+};
+
+/* 캡처 읽기: 표의 선을 찾아 칸마다 잘라서 글자를 읽는다 (Tesseract.js). 사진은 이 브라우저 밖으로 보내지 않는다 */
+let ocrReady=null;
+function loadOcr(){
+  return ocrReady||(ocrReady=(async()=>{
+    await new Promise((ok,no)=>{
+      const s=el('script',{src:'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js',integrity:'sha384-2BQ3U3OdKOb0Uczxqr41I9UvZkzr4V9Hv8uSzMMZAlmhsFClvdZX5wi5fDCzG+tM',crossOrigin:'anonymous',onload:ok,onerror:()=>{s.remove();no(Error('글자 읽기 도구'))}});
+      document.head.append(s);
+    });
+    const [kor,num]=await Promise.all([Tesseract.createWorker('kor'),Tesseract.createWorker('eng')]);
+    await kor.setParameters({tessedit_pageseg_mode:'7'});
+    await num.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789,'});
+    return {kor,num};
+  })().catch(e=>{ocrReady=null;throw e}));
+}
+async function gridFromPhoto(file,say){
+  const img=await createImageBitmap(file), W=img.width, H=img.height;
+  const cv=el('canvas',{width:W,height:H}), g=cv.getContext('2d',{willReadFrequently:true});
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(img,0,0);
+  const D=g.getImageData(0,0,W,H).data, L=new Uint8Array(W*H);
+  for(let i=0;i<L.length;i++) L[i]=.3*D[i*4]+.59*D[i*4+1]+.11*D[i*4+2];
+  const o=Math.max(4,Math.round(W/230));
+  // 양옆(위아래)보다 어두운 점이 길게 이어지면 표의 선이다
+  const vAt=(x,y)=>x>=o&&x<W-o&&L[y*W+x]<Math.min(L[y*W+x-o],L[y*W+x+o])-10;
+  const hAt=(x,y)=>y>=o&&y<H-o&&L[y*W+x]<Math.min(L[(y-o)*W+x],L[(y+o)*W+x])-10;
+  const group=(n,test)=>{const hit=[];for(let i=0;i<n;i++)if(test(i))hit.push(i);const out=[];for(const p of hit){const z=out[out.length-1];if(z&&p-z[1]<=o)z[1]=p;else out.push([p,p])}
+    const mid=out.map(z=>Math.round((z[0]+z[1])/2));if(!mid.length||mid[0]>2*o)mid.unshift(0);if(n-1-mid[mid.length-1]>2*o)mid.push(n-1);return mid};
+  const xs=group(W,x=>{let n=0;for(let y=0;y<H;y+=2)if(vAt(x,y))n++;return n>H/2*.4});
+  const ys=group(H,y=>{let n=0;for(let x=0;x<W;x+=2)if(hAt(x,y))n++;return n>W/2*.4});
+  if(xs.length<5||ys.length<4) return null;
+  // 두 칸 사이에 선이 없으면 합친 칸이다
+  // 글자가 선처럼 보일 수 있어서, 글자가 닿지 않는 양 끝에도 선이 있는지 본다
+  const wall=(at,p,a,b,flip)=>{
+    const on=q=>{for(let d=-2;d<=2;d++){const x=flip?p+d:q,y=flip?q:p+d;if(x>=0&&y>=0&&x<W&&y<H&&at(x,y))return true}return false};
+    const part=(s,e)=>{let n=0,all=0;for(let q=Math.round(s);q<e;q++){all++;if(on(q))n++}return all?n/all:1};
+    const edge=Math.max(3,(b-a)*.06);
+    return part(a+3,a+3+edge)>.6&&part(b-2-edge,b-2)>.6&&part(a+3,b-2)>.5;
+  };
+  const R=ys.length-1, C=xs.length-1, rowH=[...ys.slice(1).map((y,i)=>y-ys[i])].sort((a,b)=>a-b)[R>>1];
+  const right=(r,c)=>c+1<C&&!wall(vAt,xs[c+1],ys[r],ys[r+1],true), down=(r,c)=>r+1<R&&!wall(hAt,ys[r+1],xs[c],xs[c+1],false);
+  const cut=(r0,c0,r1,c1)=>{
+    const x0=xs[c0]+o-1, y0=ys[r0]+o-1, x1=xs[c1+1]-o+2, y1=ys[r1+1]-o+2;if(x1-x0<6||y1-y0<6) return null;
+    const hist=new Array(256).fill(0), q=rowH*.27;let dark=255;
+    // 오른쪽 위 모서리의 메모 표시(작은 세모)는 글자가 아니다
+    const mark=(x,y)=>x>=x1-q&&y<y0+q;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){if(mark(x,y))continue;const v=L[y*W+x];hist[v]++;if(v<dark)dark=v}
+    const bg=hist.indexOf(Math.max(...hist));if(bg-dark<45) return null;
+    const ink=(x,y)=>!mark(x,y)&&bg-L[y*W+x]>(bg-dark)*.45;
+    let a=x1,b=x0,t=y1,u=y0,n=0;
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(ink(x,y)){n++;a=Math.min(a,x);b=Math.max(b,x);t=Math.min(t,y);u=Math.max(u,y)}
+    return n<8?null:{a,b,t,u,bg,dark,ink};
+  };
+  const picture=(k,from)=>{
+    const w=k.b-from+3, h=k.u-k.t+3, s=Math.min(6,Math.max(1,96/rowH)), small=el('canvas',{width:w,height:h}), q=small.getContext('2d'), P=q.createImageData(w,h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const X=Math.min(W-1,Math.max(0,from-1+x)),Y=Math.min(H-1,Math.max(0,k.t-1+y)),v=Math.max(0,Math.min(255,(L[Y*W+X]-k.dark)/(k.bg-k.dark)*255)),i=(y*w+x)*4;P.data[i]=P.data[i+1]=P.data[i+2]=v;P.data[i+3]=255}
+    q.putImageData(P,0,0);
+    const big=el('canvas',{width:Math.round(w*s)+40,height:Math.round(h*s)+40}), z=big.getContext('2d');
+    z.fillStyle='#fff';z.fillRect(0,0,big.width,big.height);z.imageSmoothingQuality='high';z.drawImage(small,20,20,w*s,h*s);
+    return big.toDataURL(); // toBlob은 화면이 뒤에 있으면 많이 느려진다
+  };
+  const {kor,num}=await loadOcr();
+  const words=async k=>(await kor.recognize(picture(k,k.a))).data.text.replace(/\s+/g,' ').replace(/^[^가-힣A-Za-z0-9(+-]+/,'').replace(/(총|잔|합) (액|계)/g,'$1$2').replace(/[{\[]/g,'(').replace(/[}\]]/g,')').trim();
+  // 금액 칸을 글자 덩어리로 나눠서 맨 앞 덩어리와 보통 숫자의 너비를 잰다
+  const shape=k=>{
+    const parts=[];
+    for(let x=k.a;x<=k.b;x++){let on=false;for(let y=k.t;y<=k.u&&!on;y++)on=k.ink(x,y);const z=parts[parts.length-1];if(on){if(z&&z[1]===x-1)z[1]=x;else parts.push([x,x])}}
+    const wide=parts.slice(1).map(z=>z[1]-z[0]+1).sort((a,b)=>a-b), digit=wide.length?wide[Math.floor(wide.length*.6)]:0;
+    return {parts,digit,lead:parts[0][1]-parts[0][0]+1};
+  };
+  let hasWon=false;
+  const amount=async k=>{
+    // ₩는 숫자로 잘못 읽히기 쉬워서, ₩가 붙은 표면 모든 칸에서 첫 글자를 떼고 읽는다
+    const {parts,digit,lead}=shape(k);
+    // 첫 덩어리가 아주 넓으면 ₩와 첫 숫자가 붙은 것이라 숫자 하나 너비만 남긴다
+    let from=parts.length<2||!hasWon?k.a:parts[1][0];
+    if(from!==k.a&&lead>=digit*1.75){
+      const count=x=>{let n=0;for(let y=k.t;y<=k.u;y++)if(k.ink(x,y))n++;return n}, end=parts[0][1];
+      let best=1e9;for(let x=Math.round(end-digit*1.35);x<=end-digit*.7;x++){const n=count(x);if(n<=best){best=n;from=x+1}}
+    }
+    const pic=picture(k,from), read=async()=>(await num.recognize(pic)).data.text.replace(/[^\d]/g,'');
+    let text=await read();
+    if(!text){await num.setParameters({tessedit_pageseg_mode:'10'});text=await read();await num.setParameters({tessedit_pageseg_mode:'7'})} // 숫자 한 글자
+    return text||(parts.length<3?'0':''); // ₩0은 글자가 너무 작아 못 읽을 때가 있다. 틀리면 합계 비교에서 걸린다
+  };
+  // 제목 줄 찾기
+  let head=-1, ci=-1, co=-1;
+  for(let r=0,seen=0;r<R&&seen<9&&head<0;r++){
+    if(ys[r+1]-ys[r]>rowH*2.2) continue;
+    let any=false;ci=co=-1;
+    for(let c=0;c<C;c++){const k=cut(r,c,r,c);if(!k)continue;any=true;const t=await words(k);if(/수 ?입/.test(t))ci=c;else if(/지 ?출/.test(t))co=c}
+    if(any) seen++;
+    if(ci>=0&&co>=0) head=r;
+  }
+  if(head<0) return null;
+  const first=Math.min(ci,co), memo=Math.max(ci,co)+1, grid=[], done=new Set();
+  grid[head]=[];for(let c=0;c<C;c++)grid[head][c]=c===ci?'수입':c===co?'지출':'';
+  const leads=[];
+  for(let r=head+1;r<R;r++)for(const c of [ci,co]){const k=cut(r,c,r,c);if(k){const s=shape(k);if(s.parts.length>3)leads.push(s.lead>=s.digit*1.2)}}
+  hasWon=leads.filter(Boolean).length>leads.length/2;
+  let empty=0;
+  for(let r=head+1;r<R&&empty<6;r++){
+    say(`${r-head}번째 줄을 읽는 중`);
+    grid[r]=grid[r]||[];let any=false;
+    for(const c of [first-3,first-2,first-1,ci,co,memo]){
+      if(c<0||c>=C) continue;
+      if(done.has(r+','+c)){if(grid[r][c])any=true;continue}
+      let r1=r,c1=c;
+      if(c<first) while(c1+1<first&&right(r,c1)) c1++;
+      if(c<first-1&&c1===c) while(down(r1,c)) r1++;
+      const k=cut(r,c,r1,c1), text=k?(c===ci||c===co?await amount(k):await words(k)):'';
+      for(let i=r;i<=r1;i++)for(let j=c;j<=c1;j++){done.add(i+','+j);(grid[i]=grid[i]||[])[j]=j===c?text:''}
+      if(text) any=true;
+    }
+    empty=any?0:empty+1;
+    if(/잔액/.test(grid[r].slice(0,first).join(''))) break;
+  }
+  return grid;
+}
+$('bphoto').onclick=()=>$('bimage').click();
+$('bimage').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  openPaste(true);
+  const box=$('bpreview'), note=el('p',{role:'status',textContent:'글자 읽기 도구를 준비하는 중. 처음에는 조금 걸려.'}), me=bJob={};
+  box.replaceChildren(note);
+  try{
+    const grid=await gridFromPhoto(file,t=>{if(bJob===me)note.textContent=t});
+    if(bJob===me) showPasted(grid);
+  }catch(err){if(bJob===me)box.replaceChildren(el('p',{className:'warn',textContent:'캡처를 읽지 못했어. 인터넷 연결을 확인하고 다시 올려 줘.'}))}
+};
+$('pdlg').onclose=()=>{bJob=null};
+
+/* 가계부 파일: 다른 기록은 건드리지 않고 그 달만 바꾼다 */
+function loadBudgetFile(raw){
+  const months=cleanBudget(raw.months), keys=Object.keys(months).sort();
+  if(!keys.length){toast('이 파일에는 가계부 내용이 없어.');return}
+  const over=keys.filter(m=>state.budget[m]);
+  if(!confirm(`${keys.map(monthName).join(', ')} 가계부를 넣을까?${over.length?`\n지금 적혀 있는 ${over.map(monthName).join(', ')} 내용은 바뀌어.`:''}`)) return;
+  Object.assign(state.budget,months);bMonth=keys[keys.length-1];
+  const ok=save();setView('budget');if(ok)toast('가계부를 불러왔어.');
+}
+$('bload').onclick=()=>$('bfile').click();
+$('bfile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  let raw;
+  try{raw=JSON.parse(await file.text());if(!raw||raw.type!==BUDGET_FILE)throw Error('종류')}
+  catch(err){toast('가계부 파일이 아니야. 전체 백업 파일이면 맨 위의 백업 불러오기를 눌러 줘.');return}
+  loadBudgetFile(raw);
+};
+
 /* ---------- 백업, 테마 ---------- */
 $('export').onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));
@@ -1327,7 +1684,11 @@ $('import').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   let next;
-  try{next=clean(JSON.parse(await file.text()))}catch(err){toast('이 파일은 불러올 수 없어. 이 사이트에서 저장한 백업 파일인지 확인해 줘.');return}
+  try{
+    const raw=JSON.parse(await file.text());
+    if(raw&&raw.type===BUDGET_FILE){loadBudgetFile(raw);return}
+    next=clean(raw);next.budget=cleanBudget(next.budget);
+  }catch(err){toast('이 파일은 불러올 수 없어. 이 사이트에서 저장한 백업 파일인지 확인해 줘.');return}
   if(!confirm(`백업에 있는 것: ${counts(next)}.\n지금 있는 것: ${counts(state)}.\n지금 있는 것을 지우고 백업 내용으로 바꿀까?`))return;
   state=next;const ok=save();showStockChart(null);dropHist();setView(state.view);drawAll();if(ok)toast('백업을 불러왔어.');
 };
@@ -1337,6 +1698,7 @@ $('theme').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();a
 function drawAll(){applyTheme();drawChartControls();drawIndicators();drawChecks();fillCalc();drawJournal();drawChart()}
 if(innerWidth<700) $('indbox').open=false;
 $('cash').elements.date.value=$('money').elements.date.value=cf.elements.date.value=nowLocal().slice(0,10);
+state.budget=cleanBudget(state.budget);
 setView(view);
 drawAll();
 </script>
