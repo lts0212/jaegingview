@@ -290,8 +290,9 @@ dialog::backdrop{background:#0009}
     <div class="stats num" id="bstats"></div>
     <div class="row"><button class="primary" id="bcopy" hidden></button><button id="bphoto">캡처 올리기</button><input id="bimage" type="file" accept="image/*" hidden><button id="bsheet">구글 시트 붙여넣기</button><button id="bload">가계부 파일 불러오기</button><input id="bfile" type="file" accept="application/json,.json" hidden></div>
     <p class="dim" style="margin-top:8px">금액을 누르면 바로 고칠 수 있어. 가계부는 자산관리의 현금과 따로 계산해.</p>
+    <div class="row" id="btocash" style="margin-top:8px" hidden></div>
   </section>
-  <div id="bgroups"></div>
+  <div id="bgroups"></div><p style="text-align:center"><button class="quiet" id="bmove" style="font-size:13px" hidden>달을 잘못 넣었어? 다른 달로 옮기기</button></p>
 </main>
 
 <dialog id="gdlg" aria-labelledby="gt">
@@ -309,12 +310,24 @@ dialog::backdrop{background:#0009}
     <div class="row wide" style="justify-content:flex-end"><button type="button" class="quiet" id="bdelete" style="margin-right:auto">삭제</button><button type="button" data-close>취소</button><button class="primary">저장</button></div>
   </form>
 </dialog>
+<dialog id="mdlg" aria-labelledby="mt">
+  <form id="bmoveform">
+    <h2 id="mt" style="margin-bottom:6px"></h2>
+    <label class="f">옮길 달<select name="month" required></select></label>
+    <p class="warn" id="mover" hidden></p>
+    <p class="warn" data-err hidden></p>
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" data-close>취소</button><button class="primary">옮기기</button></div>
+  </form>
+</dialog>
+
 <dialog id="pdlg" aria-labelledby="pt">
   <form id="bpaste">
     <h2 id="pt" style="margin-bottom:6px"></h2>
     <p class="dim" id="phelp">시트에서 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 골라 복사한 다음, 아래 칸에 붙여넣어.</p>
     <textarea name="text" rows="5" aria-label="시트 내용" placeholder="여기에 붙여넣어" style="margin:8px 0"></textarea>
     <div id="bpreview"></div>
+    <label class="f" style="margin-top:10px">몇 월 가계부야?<select name="month" required></select></label>
+    <p class="warn" id="bover" hidden></p>
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" data-close>취소</button><button class="primary">넣기</button></div>
   </form>
 </dialog>
@@ -478,7 +491,7 @@ function clean(raw){
   const w=raw.wealth&&typeof raw.wealth==='object'?raw.wealth:{}, list=k=>(Array.isArray(w[k])?w[k]:[]).filter(Boolean);
   const cur=v=>v==='USD'?'USD':'KRW', isDay=v=>/^\d{4}-\d\d-\d\d$/.test(v), pos=v=>finite(v)&&v>0, clock=v=>/^\d\d:\d\d$/.test(v)?v:'';
   out.wealth={
-    money:list('money').filter(m=>finite(m.amount)&&m.amount!==0&&isDay(m.date)).map(m=>({id:newId(),date:m.date,amount:m.amount,cur:cur(m.cur),at:clock(m.at),memo:s(m.memo).slice(0,100)})),
+    money:list('money').filter(m=>finite(m.amount)&&m.amount!==0&&isDay(m.date)).map(m=>({id:newId(),date:m.date,amount:m.amount,cur:cur(m.cur),at:clock(m.at),memo:s(m.memo).slice(0,100),...(/^\d{4}-(0[1-9]|1[0-2])$/.test(m.budget)?{budget:m.budget}:{})})),
     cards:list('cards').filter(c=>finite(c.amount)&&c.amount!==0&&isDay(c.date)).map(c=>({id:newId(),date:c.date,at:clock(c.at),amount:c.amount,memo:s(c.memo).slice(0,100),kind:['use','pay','adj'].includes(c.kind)?c.kind:'use'})),
     stocks:list('stocks').filter(x=>pos(x.qty)&&s(x.name)).map(x=>({id:newId(),name:x.name.slice(0,60),sym:/^[A-Z0-9]+$/.test(s(x.sym))?x.sym:'',cur:cur(x.cur),qty:x.qty,avg:pos(x.avg)?x.avg:null,price:pos(x.price)?x.price:null})),
     savings:list('savings').filter(x=>finite(x.amount)&&x.amount>=0&&s(x.name)).map(x=>({id:newId(),name:x.name.slice(0,60),amount:x.amount})),
@@ -1383,6 +1396,8 @@ function drawBudget(){
   $('bstats').replaceChildren(stat('수입',won(inn),'',diff(inn,'in')),stat('지출',won(out),'',diff(out,'out')),stat('남은 돈',won(inn-out),tone(inn-out),inn>0&&out>inn?'지출이 수입보다 많아':''));
   $('bcopy').hidden=!old||!!list.length;
   if(old) $('bcopy').textContent=`${monthName(before)} 항목 그대로 가져오기`;
+  drawToCash(list,inn-out);
+  $('bmove').hidden=!list.length;
   // 지출이 있는 묶음을 먼저, 기타는 맨 뒤
   const names=[...new Set([...list.filter(x=>x.type==='out'),...list].map(x=>x.group))].sort((a,b)=>(a==='기타')-(b==='기타'));
   $('bgroups').replaceChildren(...(list.length?names.map(g=>{
@@ -1411,6 +1426,28 @@ function drawBudget(){
   }):[el('section',{},el('p',{className:'empty',textContent:'이 달에는 적은 게 없어. 구글 시트에서 가져오거나 항목을 하나씩 추가해 줘.'}),
     ...Object.keys(state.budget).sort().reverse().slice(0,6).map(m=>el('button',{textContent:monthName(m)+' 보기',style:'margin-right:6px',onclick(){bMonth=m;drawBudget()}})))]));
 }
+// 이 달 남은 돈을 누를 때만 보유 현금에 넣는다. 현금 기록의 budget에 달을 적어서 두 번 들어가지 않게 한다
+function drawToCash(list,left){
+  const done=state.wealth.money.find(m=>m.budget===bMonth), box=$('btocash'), month=bMonth;
+  box.hidden=!done&&(!list.length||!left);
+  if(box.hidden){box.replaceChildren();return}
+  if(done){
+    box.replaceChildren(el('span',{textContent:`현금에 반영했어: ${plus(done.amount,won)}`}),
+      ...(done.amount!==left?[el('span',{className:'warn',textContent:`그 뒤에 남은 돈이 ${won(left)}으로 바뀌었어. 맞추려면 취소하고 다시 반영해 줘.`})]:[]),
+      el('button',{className:'quiet',textContent:'반영 취소',onclick(){
+        if(!confirm(`${monthName(month)} 반영을 취소할까? 보유 현금이 ${won(moneyLeft('KRW')-done.amount)}으로 되돌아가.`)) return;
+        state.wealth.money=state.wealth.money.filter(m=>m.budget!==month);save();drawBudget();toast('반영을 취소했어.');
+      }}));
+    return;
+  }
+  box.replaceChildren(el('button',{textContent:'이 달 남은 돈을 현금에 반영',onclick(){
+    if(state.wealth.money.some(m=>m.budget===month)){drawBudget();return}
+    const now=moneyLeft('KRW');
+    if(!confirm(`${monthName(month)} 남은 돈 ${plus(left,won)}을 보유 현금에 넣을까?\n\n보유 현금: ${won(now)} → ${won(now+left)}\n\n지금 보유 현금에 이 달에 벌고 쓴 돈이 이미 들어 있으면 취소해 줘. 두 번 계산돼.`)) return;
+    state.wealth.money.push({id:newId(),date:nowLocal().slice(0,10),amount:left,cur:'KRW',memo:`${monthName(month)} 가계부 남은 돈`,budget:month});
+    save();drawBudget();toast(`현금에 반영했어. 보유 현금은 ${won(now+left)}이야.`);
+  }}));
+}
 $('bprev').onclick=()=>{bMonth=monthMove(bMonth,-1);drawBudget()};
 $('bnext').onclick=()=>{bMonth=monthMove(bMonth,1);drawBudget()};
 $('bcopy').onclick=()=>{
@@ -1418,6 +1455,23 @@ $('bcopy').onclick=()=>{
   const items=cleanItems(state.budget[before].filter(x=>x.fixed));
   if(!items.length){toast('매달 나가는 항목이 없어서 가져올 게 없어.');return}
   state.budget[bMonth]=items;save();drawBudget();toast('가져왔어. 바뀐 금액만 눌러서 고쳐 줘.');
+};
+const mf=$('bmoveform');
+$('bmove').onclick=()=>{
+  mf.reset();formErr(mf);fillMonths(mf.elements.month,bMonth);warnOver($('mover'),'');
+  $('mt').textContent=`${monthName(bMonth)} 내용을 다른 달로 옮기기`;$('mdlg').showModal();
+};
+mf.elements.month.onchange=e=>{formErr(mf);warnOver($('mover'),e.target.value)};
+mf.onsubmit=e=>{
+  e.preventDefault();
+  const from=bMonth, to=mf.elements.month.value, money=state.wealth.money;
+  if(!MONTH.test(to)||to===from||!state.budget[from]) return;
+  // 현금에 반영한 기록도 같이 옮긴다. 두 달 다 반영돼 있으면 한 달에 두 개가 되니까 막는다
+  const mine=money.find(m=>m.budget===from);
+  if(mine&&money.some(m=>m.budget===to)){formErr(mf,`두 달 다 현금에 반영돼 있어서 옮길 수 없어. 둘 중 한 달의 반영을 먼저 취소해 줘.`);return}
+  if(mine){mine.budget=to;mine.memo=`${monthName(to)} 가계부 남은 돈`}
+  state.budget[to]=state.budget[from];delete state.budget[from];
+  bMonth=to;save();$('mdlg').close();drawBudget();toast(`${monthName(from)} 내용을 ${monthName(to)}로 옮겼어.`);
 };
 function renameGroup(g){
   const name=(prompt(`'${g}'을(를) 뭐라고 바꿀까? 모든 달에서 같이 바뀌어.`,g)||'').trim().slice(0,30);
@@ -1502,15 +1556,25 @@ function showPasted(grid){
     ...(wrong?[el('p',{className:'warn',textContent:'합계가 달라. 아래에서 빠지거나 틀린 줄이 없는지 확인해 줘.'})]:[]),
     ...(!wrong&&(totals.in===undefined||totals.out===undefined)?[el('p',{className:'warn',textContent:'시트의 합계를 못 찾아서 맞는지 비교하지 못했어. 아래 금액을 확인해 줘.'})]:[]),
     ...(pf.elements.text.hidden?[el('p',{className:'dim',textContent:'한글 이름은 가끔 한 글자씩 틀릴 수 있어. 넣은 다음에도 고칠 수 있어.'})]:[]),
-    el('div',{className:'table',style:'max-height:34vh;overflow-y:auto'},el('table',{},el('tbody',{},...items.map(x=>el('tr',{},el('td',{style:'white-space:normal'},el('div',{textContent:x.name}),el('div',{className:'dim',textContent:[x.group,x.sub,x.memo].filter(Boolean).join(' · ')})),td((x.type==='in'?'+':'')+fmt(x.amount),'r num')))))),
-    ...(state.budget[bMonth]?[el('p',{className:'warn',textContent:`${monthName(bMonth)}에 적어 둔 ${state.budget[bMonth].length}개는 이 내용으로 바뀌어.`})]:[]));
+    el('div',{className:'table',style:'max-height:34vh;overflow-y:auto'},el('table',{},el('tbody',{},...items.map(x=>el('tr',{},el('td',{style:'white-space:normal'},el('div',{textContent:x.name}),el('div',{className:'dim',textContent:[x.group,x.sub,x.memo].filter(Boolean).join(' · ')})),td((x.type==='in'?'+':'')+fmt(x.amount),'r num')))))));
 }
+// 달 고르기: 처음에는 비워 둬서 직접 고르게 한다
+function fillMonths(select,skip){
+  const now=nowLocal().slice(0,7), all=new Set([bMonth,...Object.keys(state.budget)]);
+  for(let i=-24;i<=2;i++) all.add(monthMove(now,i));
+  select.replaceChildren(el('option',{value:'',textContent:'달을 골라 줘'}),...[...all].filter(m=>m!==skip).sort().reverse().map(m=>el('option',{value:m,textContent:monthName(m)+(state.budget[m]?` (이미 ${state.budget[m].length}개 있음)`:'')})));
+}
+function warnOver(box,m){
+  const l=state.budget[m];box.hidden=!l;
+  box.textContent=l?`${monthName(m)}에 적어 둔 ${l.length}개는 지워지고 이 내용으로 바뀌어.`:'';
+}
+pf.elements.month.onchange=e=>warnOver($('bover'),e.target.value);
 let bJob=null;
 function openPaste(photo){
   pf.reset();bPasted=null;$('bpreview').replaceChildren();pf.querySelector('.primary').disabled=true;
-  pf.elements.text.hidden=photo;
-  $('pt').textContent=monthName(bMonth)+(photo?'에 캡처 넣기':'에 시트 붙여넣기');
-  $('phelp').textContent=photo?`사진은 이 기기 안에서만 읽어. ${monthName(bMonth)} 것이 아니면 취소하고 ◀ ▶로 달을 먼저 옮겨 줘.`:'시트에서 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 골라 복사한 다음, 아래 칸에 붙여넣어.';
+  pf.elements.text.hidden=photo;fillMonths(pf.elements.month);warnOver($('bover'),'');
+  $('pt').textContent=photo?'캡처 넣기':'시트 붙여넣기';
+  $('phelp').textContent=photo?'사진은 이 기기 안에서만 읽어.':'시트에서 수입, 지출이라고 적힌 제목 줄부터 잔액 줄까지 골라 복사한 다음, 아래 칸에 붙여넣어.';
   $('pdlg').showModal();
 }
 $('bsheet').onclick=()=>openPaste(false);
@@ -1523,7 +1587,8 @@ pf.elements.text.oninput=()=>showPasted(gridFromText(pf.elements.text.value));
 pf.onsubmit=e=>{
   e.preventDefault();
   if(!bPasted||!bPasted.items.length) return;
-  state.budget[bMonth]=bPasted.items;save();$('pdlg').close();drawBudget();toast(monthName(bMonth)+' 가계부를 넣었어.');
+  const m=pf.elements.month.value;if(!MONTH.test(m)) return;
+  bMonth=m;state.budget[bMonth]=bPasted.items;save();$('pdlg').close();drawBudget();toast(monthName(bMonth)+' 가계부를 넣었어.');
 };
 
 /* 캡처 읽기: 표의 선을 찾아 칸마다 잘라서 글자를 읽는다 (Tesseract.js). 사진은 이 브라우저 밖으로 보내지 않는다 */
@@ -1586,7 +1651,18 @@ async function gridFromPhoto(file,say){
     return big.toDataURL(); // toBlob은 화면이 뒤에 있으면 많이 느려진다
   };
   const {kor,num}=await loadOcr();
-  const words=async k=>(await kor.recognize(picture(k,k.a))).data.text.replace(/\s+/g,' ').replace(/^[^가-힣A-Za-z0-9(+-]+/,'').replace(/(총|잔|합) (액|계)/g,'$1$2').replace(/[{\[]/g,'(').replace(/[}\]]/g,')').trim();
+  const tidy=v=>v.replace(/\s+/g,' ').replace(/^[^가-힣A-Za-z0-9(+-]+/,'').replace(/(총|잔|합) (액|계)/g,'$1$2').replace(/[{\[]/g,'(').replace(/[}\]]/g,')').trim();
+  // 글자가 있는데 빈칸으로 나올 때가 있어서 다른 방식으로 다시 읽는다
+  const words=async k=>{
+    const pic=picture(k,k.a);let text=tidy((await kor.recognize(pic)).data.text);
+    for(const mode of ['6','13']){
+      if(text||k.b-k.a<rowH) break;
+      await kor.setParameters({tessedit_pageseg_mode:mode});
+      text=tidy((await kor.recognize(pic)).data.text);
+      await kor.setParameters({tessedit_pageseg_mode:'7'});
+    }
+    return text;
+  };
   // 금액 칸을 글자 덩어리로 나눠서 맨 앞 덩어리와 보통 숫자의 너비를 잰다
   const shape=k=>{
     const parts=[];
@@ -1634,7 +1710,7 @@ async function gridFromPhoto(file,say){
       let r1=r,c1=c;
       if(c<first) while(c1+1<first&&right(r,c1)) c1++;
       if(c<first-1&&c1===c) while(down(r1,c)) r1++;
-      const k=cut(r,c,r1,c1), text=k?(c===ci||c===co?await amount(k):await words(k)):'';
+      const k=cut(r,c,r1,c1), text=k?(c===ci||c===co?await amount(k):await words(k)||(c===first-1?'(이름을 못 읽었어)':'')):'';
       for(let i=r;i<=r1;i++)for(let j=c;j<=c1;j++){done.add(i+','+j);(grid[i]=grid[i]||[])[j]=j===c?text:''}
       if(text) any=true;
     }
