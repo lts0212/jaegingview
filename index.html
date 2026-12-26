@@ -118,6 +118,9 @@ dialog::backdrop{background:#0009}
 #plog,#alog{max-height:520px;overflow-y:auto}
 #autobox,#ideabox{grid-column:1/-1}
 #ideabox{scroll-margin-top:10px}
+#pchartbox{position:relative}
+#idetail{position:absolute;left:12px;right:12px;bottom:12px;max-width:420px;z-index:6;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:10px 12px}
+#pchartbox.full{position:fixed}
 #iform{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:14px}
 #ipast{max-height:520px;overflow-y:auto;margin-top:8px}
 .igrade{display:inline-block;border:1px solid var(--line);border-radius:4px;padding:0 6px;font-size:12px;color:var(--dim)}
@@ -181,8 +184,6 @@ body.fullon{overflow:hidden}
 <p class="notice">지연 시세일 수 있음. 실제 진입·청산 가격은 증권사나 거래소 앱에서 확인.</p>
 
 <p class="notice" id="newver" hidden>새 버전이 올라왔어. <button type="button" id="newgo">새 화면으로 바꾸기</button></p>
-
-<div class="notice" id="ialert" hidden></div>
 
 <nav class="views" id="views" aria-label="화면"></nav>
 
@@ -256,6 +257,7 @@ body.fullon{overflow:hidden}
     <p class="warn" id="pstale" hidden>시세가 잠시 끊겼어. 지금 보이는 가격은 옛날 가격일 수 있어.</p>
     <p class="warn" id="ppickhint" hidden></p>
     <div id="pchart"></div>
+    <div id="idetail" hidden></div>
   </section>
   <div class="side">
     <section aria-label="모의 주문">
@@ -284,7 +286,8 @@ body.fullon{overflow:hidden}
       <div class="wide" id="ipastebox">
         <label class="f">글 붙여넣기 (선택)<textarea id="ipaste" rows="5" placeholder="방향: 롱
 가격대: 49,000 ~ 49,200
-진입 조건: 15분봉이 49,200 위에서 마감
+확인 가격: 49,300
+진입 조건: 거래량이 늘면서 반등
 손절가: 48,700
 목표가: 50,200
 과거 성적: 120번, 승률 45%, 본전 승률 41%
@@ -297,7 +300,8 @@ body.fullon{overflow:hidden}
       <label class="f">등급<select name="grade"><option value="pass">통과</option><option value="watch" selected>관찰</option><option value="rest">쉬기</option></select></label>
       <label class="f">가격대 시작<input name="lo" type="number" min="0" step="any" inputmode="decimal"></label>
       <label class="f">가격대 끝<input name="hi" type="number" min="0" step="any" inputmode="decimal"></label>
-      <label class="f wide">진입 조건<textarea name="cond" rows="2" maxlength="1000" placeholder="예: 15분봉이 49,200 위에서 마감"></textarea></label>
+      <label class="f wide">확인 가격 (15분봉이 롱은 이 위, 숏은 이 아래에서 마감하면 확정)<input name="ok" type="number" min="0" step="any" inputmode="decimal"></label>
+      <label class="f wide">진입 조건 (메모용)<textarea name="cond" rows="2" maxlength="1000" placeholder="예: 거래량이 늘면서 반등"></textarea></label>
       <label class="f">손절가<input name="stop" type="number" min="0" step="any" inputmode="decimal"></label>
       <label class="f">목표가<input name="target" type="number" min="0" step="any" inputmode="decimal"></label>
       <label class="f">과거 횟수<input name="n" type="number" min="0" step="1" inputmode="numeric"></label>
@@ -310,7 +314,7 @@ body.fullon{overflow:hidden}
     <div class="table num" id="istats" style="margin-top:0"></div>
     <div class="split" style="margin-top:14px"><div><h3 class="up">롱 후보</h3><div id="ilong"></div></div><div><h3 class="down">숏 후보</h3><div id="ishort"></div></div></div>
     <details id="ipastwrap" hidden><summary id="ipastname"></summary><div id="ipast"></div></details>
-    <p class="dim" style="margin-top:10px">가격대에 닿으면 알려 주기만 하고 저절로 들어가지 않아. "들어감"을 누르면 그때 가격으로 기록하고 손절과 목표 중 먼저 닿은 쪽으로 채점해. 수량은 모의 매매 잔고의 1% 기준이고, 결과는 그 잔고에 더하지 않아.</p>
+    <p class="dim" style="margin-top:10px">가격대에 닿은 뒤 15분봉이 확인 가격을 넘어 마감하면 차트에 ◆가 뜨고, 다음 봉 시작 가격으로 모의 진입해서 채점해. 실제 주문은 하지 않아. ◆는 틀려도 지우지 않고, 누르면 자세히 볼 수 있어. 수량은 50배, 모의 매매 잔고의 1% 기준이고, 성적은 왕복 비용 0.15%를 뺀 값이야. 결과는 그 잔고에 더하지 않아.</p>
   </section>
   <section id="autobox" aria-labelledby="ah">
     <div class="row head"><h2 id="ah">자동 연습</h2><span class="dim" id="astate"></span></div>
@@ -2278,7 +2282,7 @@ function pLive(){
 
 /* 차트 */
 const pBar=k=>({time:k.t/1000+32400,open:k.o,high:k.h,low:k.l,close:k.c});
-function pStopChart(){if(!pChart)return;if(pChart.chart)pChart.chart.remove();pChart=null}
+function pStopChart(){iShown='';iDetail();if(!pChart)return;if(pChart.chart)pChart.chart.remove();pChart=null}
 async function pStartChart(){
   pStopChart();
   const box=$('pchart'), me=pChart={symbol:paper.product,interval:paper.interval,lines:[]};
@@ -2294,7 +2298,8 @@ async function pStartChart(){
     me.marks=LightweightCharts.createSeriesMarkers(me.candle,[]);
     if(me.symbol===IDEA_PRODUCT) me.candle.attachPrimitive(iBands(me,v));
     me.chart.subscribeClick(e=>{
-      if(!pPickField||!e.point||(e.paneIndex||0)!==0) return;
+      if(!e.point||(e.paneIndex||0)!==0) return;
+      if(!pPickField){if(me.symbol===IDEA_PRODUCT) iTap(me,e.point);return}
       const raw=me.candle.coordinateToPrice(e.point.y);
       if(!(raw>0)) return;
       pf2.elements[pPickField].value=(Math.round(raw/p.tick)*p.tick).toFixed(pDecimals(me.symbol));
@@ -2325,7 +2330,7 @@ function pMarks(){
   if(!me||!me.marks) return;
   const at=ms=>{const s=ms/1000+32400;if(s<me.data[0].time)return null;let r=me.data[0].time;for(const k of me.data){if(k.time>s)break;r=k.time}return r};
   const out=[];
-  for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):[...paper.trades,...iTrades()]).filter(t=>t.product===me.symbol)){
+  for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):[...paper.trades,...iTrades().filter(c=>!c.sigAt)]).filter(t=>t.product===me.symbol)){
     const name=(t.state?'후보 ':'')+(t.side>0?'롱':'숏'), a=at(t.openAt), b=t.exit===null?null:at(t.closeAt), below=t.side>0;
     if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color.entry,text:name+' 진입'});
     if(b!==null) out.push({time:b,position:below?'aboveBar':'belowBar',shape:'circle',color:pNet(t,t.exit)>0?me.color.target:me.color.stop,text:t.by==='직접 청산'?name+' 청산':`${name} ${t.by}`});
@@ -2342,23 +2347,27 @@ function pLines(){
   const o=pRead();add(o.stop,'stop','넣을 손절',2);add(o.target,'target','넣을 목표',2);
 }
 /* ---------- 자리 후보: 롱·숏 자리를 적어 두고 채점 ---------- */
-// 직접 하는 모의 매매, 자동 연습과 따로 저장한다. 비트코인만, 50배와 잔고 1% 기준. 저절로 들어가지 않는다
-const IDEA_KEY='trading-note-ideas-v1', IDEA_PRODUCT='BTCUSDT', IDEA_LEV=50, IDEA_RISK=1, IDEA_MAX=1000, IDEA_AGAIN=9e5;
+// 직접 하는 모의 매매, 자동 연습과 따로 저장한다. 비트코인만, 50배와 잔고 1% 기준.
+// wait 기다림 → 가격대에 닿은 뒤 15분봉이 확인 가격을 넘어 마감하면 확정(다이아몬드) → in 모의 진입 → done
+// sig 확정됐지만 안 들어감, failed 확정 전에 손절가에 닿음, passed 지나감. 실제 주문은 없다
+// v1: 확인 가격이 생기기 전 후보. 처음 한 번 읽어 오고 지우지 않는다
+const IDEA_KEY='trading-note-ideas-v2', IDEA_OLD='trading-note-ideas-v1', IDEA_PRODUCT='BTCUSDT', IDEA_LEV=50, IDEA_RISK=1, IDEA_MAX=1000, IDEA_WAIT=864e5;
 const GRADES={pass:'통과',watch:'관찰',rest:'쉬기'}, sideName=s=>s>0?'롱':'숏';
 function cleanIdea(c){
   const pos=v=>finite(v)&&v>0, opt=v=>pos(v)?v:null, rate=v=>finite(v)&&v>=0&&v<=100?v:null, text=(v,n)=>String(v||'').slice(0,n);
-  if(!c||![1,-1].includes(c.side)||![c.lo,c.hi,c.stop,c.target,c.madeAt,c.since,c.cursor].every(pos)||!['wait','in','done','passed'].includes(c.state)) throw Error('후보가 잘못됨');
+  if(!c||![1,-1].includes(c.side)||![c.lo,c.hi,c.stop,c.target,c.madeAt,c.since,c.cursor].every(pos)||!['wait','sig','in','done','failed','passed'].includes(c.state)) throw Error('후보가 잘못됨');
   if((c.state==='in'||c.state==='done')&&![c.entry,c.qty,c.openAt].every(pos)) throw Error('진입 기록이 잘못됨');
   if(c.state==='done'&&![c.exit,c.closeAt].every(pos)) throw Error('청산 기록이 잘못됨');
-  return {id:String(c.id),product:IDEA_PRODUCT,side:c.side,lo:c.lo,hi:c.hi,cond:text(c.cond,1000),stop:c.stop,target:c.target,n:finite(c.n)&&c.n>=0?c.n:null,win:rate(c.win),even:rate(c.even),
+  if(c.state==='sig'&&![c.sigAt,c.sigOpen].every(pos)) throw Error('확정 기록이 잘못됨');
+  return {id:String(c.id),product:IDEA_PRODUCT,side:c.side,lo:c.lo,hi:c.hi,ok:opt(c.ok),auto:c.auto!==false,sigAt:opt(c.sigAt),sigClose:opt(c.sigClose),sigOpen:opt(c.sigOpen),skip:text(c.skip,400),res:text(c.res,20),cond:text(c.cond,1000),stop:c.stop,target:c.target,n:finite(c.n)&&c.n>=0?c.n:null,win:rate(c.win),even:rate(c.even),
     grade:Object.hasOwn(GRADES,c.grade)?c.grade:'watch',memo:text(c.memo,2000),madeAt:c.madeAt,since:c.since,cursor:c.cursor,state:c.state,
-    touchBar:opt(c.touchBar),touchedAt:opt(c.touchedAt),lastIn:opt(c.lastIn),seen:c.seen!==false,
+    touchBar:opt(c.touchBar),touchedAt:opt(c.touchedAt),
     lev:IDEA_LEV,cost:pos(c.cost)&&c.cost<.01?c.cost:PAPER_COST,entry:opt(c.entry),qty:opt(c.qty),openAt:opt(c.openAt),exit:opt(c.exit),closeAt:opt(c.closeAt),by:text(c.by,40)};
 }
 function loadIdeas(){
   let saved=null;
   try{
-    saved=localStorage.getItem(IDEA_KEY);
+    saved=localStorage.getItem(IDEA_KEY)||localStorage.getItem(IDEA_OLD);
     if(!saved) return {version:1,list:[]};
     const raw=JSON.parse(saved);
     if(!raw||raw.version!==1||!Array.isArray(raw.list)) throw Error('형식이 다름');
@@ -2374,11 +2383,11 @@ function saveIdeas(){
   catch(e){toast('자리 후보를 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
 }
 addEventListener('storage',e=>{if(e.key===IDEA_KEY){ideas=loadIdeas();iRefresh()}});
-const iActive=()=>ideas.list.filter(c=>c.state==='wait'||c.state==='in');
+const iActive=()=>ideas.list.filter(c=>c.state==='wait'||c.state==='sig'||c.state==='in');
 const iTrades=()=>ideas.list.filter(c=>c.state==='in'||c.state==='done');
 
-/* 계산: 가격대 안에서 손절과 가장 먼 끝에 들어간다고 보고 수량을 잡아서, 가격대 어디서 들어가도 1%를 넘지 않는다 */
-const iEdge=c=>c.side>0?c.hi:c.lo;
+/* 계산: 미리 보기는 확인 가격에 들어간다고 보고, 실제 수량은 들어가는 가격으로 다시 정한다 */
+const iEdge=c=>c.ok||(c.side>0?c.hi:c.lo);
 function iPlan(c,price){
   const t={product:IDEA_PRODUCT,side:c.side,lev:IDEA_LEV,cost:PAPER_COST,stop:c.stop,target:c.target,entry:price,by:''};
   t.qty=pSize(t,price,IDEA_RISK);
@@ -2394,6 +2403,8 @@ function iBad(c){
   if(c.side>0&&c.target<=c.hi) return `롱은 목표가가 가격대(${zone})보다 높아야 해. 지금 목표가는 ${fmt(c.target,1)}야.`;
   if(c.side<0&&c.stop<=c.hi) return `숏은 손절가가 가격대(${zone})보다 높아야 해. 지금 손절가는 ${fmt(c.stop,1)}야.`;
   if(c.side<0&&c.target>=c.lo) return `숏은 목표가가 가격대(${zone})보다 낮아야 해. 지금 목표가는 ${fmt(c.target,1)}야.`;
+  if(c.ok===null&&c.grade!=='rest') return '확인 가격을 넣어 줘. 15분봉이 이 가격을 넘어서 마감해야 자리가 확정돼.';
+  if(c.ok!==null&&!((c.ok-c.stop)*c.side>0&&(c.target-c.ok)*c.side>0)) return `확인 가격은 손절가(${fmt(c.stop,1)})와 목표가(${fmt(c.target,1)}) 사이여야 해. 지금 확인 가격은 ${fmt(c.ok,1)}야.`;
   if(c.n!==null&&!(Number.isInteger(c.n)&&c.n>=0)) return '과거 횟수는 0 이상의 정수로 넣어 줘.';
   for(const [k,name] of [['win','승률'],['even','본전 승률']]) if(c[k]!==null&&!(c[k]>=0&&c[k]<=100)) return `${name}은 0~100 사이로 넣어 줘.`;
   return '';
@@ -2411,16 +2422,16 @@ function iParse(text){
   const price=s=>(s.match(/\d[\d,]*(?:\.\d+)?/g)||[]).map(x=>Number(x.replace(/,/g,''))).filter(n=>n>=100);
   const side=s=>{const l=/롱|매수|long/i.test(s), h=/숏|매도|short/i.test(s);return l===h?null:l?1:-1};
   const cards=[];let cur=null, free='';
-  const fresh=()=>{cur={side:null,lo:null,hi:null,cond:'',stop:null,target:null,n:null,win:null,even:null,grade:null,memo:'',many:[]};cards.push(cur);free=''};
+  const fresh=()=>{cur={side:null,lo:null,hi:null,ok:null,cond:'',stop:null,target:null,n:null,win:null,even:null,grade:null,memo:'',many:[]};cards.push(cur);free=''};
   const used=()=>cur.lo!==null||cur.stop!==null||cur.target!==null;
   fresh();
   const P='\\s*(?:\\([^)]*\\))?\\s*[:=]?\\s*', num=n=>new RegExp('^(?:'+n+')'+P+'(\\D{0,8}\\d.*)$');
   const rules=[
     ['side',/^(?:방향|포지션)\s*[:=]?\s*(.*)$/],['lo',num('시작\\s*가격|시작가')],['hi',num('끝\\s*가격|끝가')],
     ['zone',num('(?:진입\\s*)?(?:가격대|가격\\s*범위|구간)|진입가|진입\\s*가격')],['cond',/^(?:진입\s*)?조건\s*(?:\([^)]*\))?\s*[:=]\s*(.*)$/],
-    ['stop',num('손절가|손절\\s*가격|손절')],['target',num('목표가|목표\\s*가격|목표|익절가|익절')],
+    ['ok',num('확인\\s*가격|확인가|확정\\s*가격|확정가')],['stop',num('손절가|손절\\s*가격|손절')],['target',num('목표가|목표\\s*가격|목표|익절가|익절')],
     ['hist',/^((?:과거\s*성적|성적|횟수|본전|승률).*)$/],['grade',/^등급\s*[:=]?\s*(.*)$/],['memo',/^(?:메모|비고)\s*[:=]\s*(.*)$/]];
-  const lines=text.replace(/\r/g,'').replace(/[：＝]/g,m=>m==='：'?':':'=').replace(/[,/·;]\s*(?=(?:손절가?|목표가?|익절가?)\s*[:=]?\s*\d|(?:등급|메모|진입\s*조건|가격대)\s*[:=])/g,'\n').split('\n');
+  const lines=text.replace(/\r/g,'').replace(/[：＝]/g,m=>m==='：'?':':'=').replace(/[,/·;]\s*(?=(?:손절가?|목표가?|익절가?|확인\s*가격)\s*[:=]?\s*\d|(?:등급|메모|진입\s*조건|가격대)\s*[:=])/g,'\n').split('\n');
   for(let line of lines){
     line=line.replace(/\*\*|__|`/g,'').trim();
     if(line.startsWith('|')) line=line.replace(/^\|\s*|\s*\|$/g,'').replace(/\s*\|\s*/,': ');
@@ -2435,7 +2446,7 @@ function iParse(text){
     if(!hit){if(free) cur[free]+=(cur[free]?'\n':'')+line;continue}
     const [k,m]=hit, v=m[1].trim(), p=price(v);free='';
     if(k==='side'){if(used()) fresh();cur.side=side(v)}
-    else if(k==='lo'||k==='hi'){if(p.length) cur[k]=p[0]}
+    else if(k==='lo'||k==='hi'||k==='ok'){if(p.length) cur[k]=p[0]}
     else if(k==='zone'){if(cur.lo!==null&&used()&&cur.stop!==null) fresh();if(p.length){cur.lo=p[0];cur.hi=p.length>1?p[1]:p[0]}}
     else if(k==='stop'||k==='target'){if(p.length){cur[k]=p[0];if(p.length>1) cur.many.push(k==='stop'?'손절가':'목표가')}}
     else if(k==='cond'||k==='memo'){cur[k]=v;free=k}
@@ -2454,15 +2465,15 @@ function iParse(text){
 const iForm=$('iform'), iField=iForm.elements;
 function iRead(){
   const n=k=>iField[k].value===''?null:Number(iField[k].value), a=n('lo'), b=n('hi');
-  return {side:Number(iField.side.value),lo:a!==null&&b!==null?Math.min(a,b):a,hi:a!==null&&b!==null?Math.max(a,b):b,cond:iField.cond.value.trim(),stop:n('stop'),target:n('target'),
+  return {side:Number(iField.side.value),lo:a!==null&&b!==null?Math.min(a,b):a,hi:a!==null&&b!==null?Math.max(a,b):b,ok:n('ok'),cond:iField.cond.value.trim(),stop:n('stop'),target:n('target'),
     n:n('n'),win:n('win'),even:n('even'),grade:iField.grade.value,memo:iField.memo.value.trim()};
 }
 function iFill(c){
-  for(const k of ['lo','hi','cond','stop','target','n','win','even','memo']) iField[k].value=c[k]??'';
+  for(const k of ['lo','hi','ok','cond','stop','target','n','win','even','memo']) iField[k].value=c[k]??'';
   iField.side.value=c.side?String(c.side):'';iField.grade.value=c.grade||'watch';iPreview();
 }
 function iPreview(){
-  const c=iRead(), touched=['lo','hi','stop','target'].some(k=>iField[k].value!==''), bad=iBad(c);
+  const c=iRead(), touched=['lo','hi','ok','stop','target'].some(k=>iField[k].value!==''), bad=iBad(c);
   $('iest').replaceChildren(...(!touched?[]:bad?[el('p',{className:'warn',textContent:bad})]:iPlanText(c,iEdge(c))));
 }
 function iOpen(c,edit=''){
@@ -2472,7 +2483,7 @@ function iOpen(c,edit=''){
 function iShut(){iEdit='';iQueue=[];iForm.hidden=true;$('iadd').hidden=false;$('ipaste').value='';iFill({})}
 function iShowParsed(c){
   iFill(c);
-  const miss=[['side','방향'],['lo','가격대'],['cond','진입 조건'],['stop','손절가'],['target','목표가'],['n','횟수'],['win','승률'],['even','본전 승률'],['grade','등급']].filter(([k])=>c[k]===null||c[k]==='').map(x=>x[1]);
+  const miss=[['side','방향'],['lo','가격대'],['ok','확인 가격'],['cond','진입 조건'],['stop','손절가'],['target','목표가'],['n','횟수'],['win','승률'],['even','본전 승률'],['grade','등급']].filter(([k])=>c[k]===null||c[k]==='').map(x=>x[1]);
   $('inote').hidden=false;
   $('inote').textContent=[miss.length?`못 찾은 칸: ${miss.join(', ')}.${c.grade===null?' 등급은 관찰로 뒀어.':''}`:'모든 칸을 채웠어.',c.many.length?`${c.many.join(', ')} 숫자가 여러 개라 첫 번째만 넣었어.`:'',iQueue.length?`저장하면 다음 후보 ${iQueue.length}개가 이어서 채워져.`:'','맞는지 보고 저장을 눌러 줘.'].filter(Boolean).join(' ');
 }
@@ -2488,11 +2499,11 @@ iForm.onsubmit=e=>{
   e.preventDefault();
   const c=iRead(), bad=iBad(c);
   if(bad){iPreview();toast('저장하지 않았어. '+bad);return}
-  const now=Date.now(), start={since:now,cursor:Math.floor(now/MIN1)*MIN1,touchBar:null,touchedAt:null,lastIn:null,seen:true};
+  const now=Date.now(), start={since:now,cursor:Math.floor(now/MIN1)*MIN1,touchBar:null,touchedAt:null};
   if(iEdit){
     const old=ideas.list.find(x=>x.id===iEdit);
     if(!old||old.state!=='wait'){toast('이 후보는 이미 끝나서 고칠 수 없어.');iShut();iRefresh();return}
-    const moved=['side','lo','hi','stop','target'].some(k=>old[k]!==c[k]);
+    const moved=['side','lo','hi','ok','stop','target'].some(k=>old[k]!==c[k]);
     Object.assign(old,c,moved?start:{});
   }else{
     if(ideas.list.length>=IDEA_MAX){toast(`후보가 ${IDEA_MAX}개라서 더 넣을 수 없어.`);return}
@@ -2504,62 +2515,79 @@ iForm.onsubmit=e=>{
   iRefresh();iTick();
 };
 
-/* 닿음 확인과 채점 */
-function iBar(c,k,at){
+/* 확정과 채점 */
+// k: 봉, prev: 바로 앞 봉, ms: 봉 길이. 바뀐 게 있으면 true
+function iBar(c,k,prev,ms){
+  const up=c.side>0, at=Math.min(Date.now(),k.t+ms-1);
   if(c.state==='in'){
     const hit=pHit(c,k); // 한 봉에서 손절과 목표에 다 닿으면 손절
     if(!hit) return false;
-    Object.assign(c,{exit:hit.price,by:hit.by,closeAt:Math.max(at,c.openAt),state:'done'});
-    toast(`${sideName(c.side)} 후보 ${hit.by}: ${fmt(hit.price,1)}, ${usdtS(pNet(c,hit.price))}`);
+    Object.assign(c,{exit:hit.price,by:hit.by,res:hit.by,closeAt:Math.max(at,c.openAt),state:'done'});
     return true;
   }
-  const up=c.side>0;
-  if(c.touchBar!==null&&k.t>c.touchBar){ // 가격대에 닿은 뒤 들어가지 않은 채 손절가나 목표가까지 갔으면 지나간 자리
-    const s=up?k.l<=c.stop:k.h>=c.stop, g=up?k.h>=c.target:k.l<=c.target;
-    if(s||g){Object.assign(c,{state:'passed',closeAt:at,by:s?'손절가까지 감':'목표가까지 감'});return true}
+  if(c.state==='sig'){ // 들어가지 않은 다이아몬드도 결과 표시는 남긴다. 성적에는 넣지 않는다
+    const hit=pHit({...c,entry:c.sigOpen,qty:.001},k);
+    if(!hit) return false;
+    Object.assign(c,{state:'passed',res:hit.by,closeAt:at,by:`안 들어감, ${hit.by==='목표'?'목표가':hit.by===LIQ?'강제 청산 가격':'손절가'}까지 감`});
+    return true;
   }
-  if(k.l>c.hi||k.h<c.lo) return false;
-  if(c.lastIn===null||k.t-c.lastIn>IDEA_AGAIN){ // 가격대를 15분 넘게 벗어났다가 돌아오면 다시 알린다
-    c.touchBar??=k.t;c.touchedAt=at;c.seen=false;
-    toast(`${sideName(c.side)} 후보 가격대(${fmt(c.lo,1)}~${fmt(c.hi,1)})에 닿았어.`);
-  }else if(c.lastIn>=k.t) return false;
-  c.lastIn=k.t;
+  if(c.state!=='wait') return false;
+  // 새 15분봉의 첫 1분봉이 나와야 앞 15분봉이 끝난 것으로 본다. 기기 시계가 틀려도 미리 확정되지 않는다
+  if(k.t%MIN15===0&&k.t<=c.since+IDEA_WAIT&&c.touchBar!==null&&c.ok&&c.grade!=='rest'&&prev&&prev.t===k.t-MIN1&&(prev.c-c.ok)*c.side>0){
+    const {t,far}=iPlan(c,k.o), bad=pBadPrice(c,k.o);
+    Object.assign(c,{sigAt:k.t,sigClose:prev.c,sigOpen:k.o,cursor:k.t}); // 다이아몬드 자리. 이 뒤로 바꾸지 않는다
+    const skip=!c.auto?'자동 모의 진입을 꺼 둠':bad?'다음 봉이 이미 손절가나 목표가 너머에서 시작함':!(t.qty>0)?'잔고의 1%로는 최소 수량도 안 됨':far?'손절이 강제 청산 거리의 80%보다 멂':'';
+    if(skip) Object.assign(c,{state:'sig',skip});
+    else Object.assign(c,{state:'in',entry:k.o,qty:t.qty,cost:PAPER_COST,openAt:k.t});
+    return true;
+  }
+  if(k.t>=c.since+IDEA_WAIT){Object.assign(c,{state:'passed',closeAt:c.since+IDEA_WAIT,by:'24시간 안에 확정 안 됨'});return true}
+  const inside=k.l<=c.hi&&k.h>=c.lo, jumped=prev&&(up?prev.l>c.hi:prev.h<c.lo);
+  if((up?k.l<=c.stop:k.h>=c.stop)&&(c.touchBar!==null||inside||jumped)){Object.assign(c,{state:'failed',closeAt:at,by:'확정 전에 손절가에 닿음'});return true}
+  if(!inside||c.touchBar!==null) return false;
+  c.touchBar=k.t;c.touchedAt=at;
   return true;
+}
+// 닫아 둔 동안의 봉도 차례로 읽는다. 기다리는 후보는 1분봉만, 들어간 뒤 하루 넘게 밀린 건 15분봉으로 훑는다
+async function iWalk(items,coarse){
+  const me=ideas;let changed=false;
+  while(items().length){
+    const now=Date.now(), cur=Math.min(...items().map(c=>c.cursor)), old=coarse&&now-cur>864e5, wide=old&&cur%MIN15===0, ms=wide?MIN15:MIN1;
+    const end=wide?Math.min(cur+MIN15*900,Math.floor(now/MIN15)*MIN15):old?(Math.floor(cur/MIN15)+1)*MIN15:cur+MIN1*900;
+    const ks=await pKlines(IDEA_PRODUCT,wide?'15':'1',cur-ms,end-1);
+    if(ideas!==me) return changed;
+    const live=end>now, last=ks[ks.length-1];
+    if(!last) throw Error('빈 시세');
+    const next=live?last.t:end; // 마지막 봉은 아직 움직이는 중이라 다음에 다시 읽는다
+    for(const c of items()){
+      const was=c.state, from=was==='in'?c.openAt:c.since;
+      for(let i=0;i<ks.length;i++){
+        if(ks[i].t<c.cursor||ks[i].t<from) continue;
+        if(iBar(c,ks[i],ks[i-1],ms)) changed=true;
+        if(c.state!==was) break;
+      }
+      // 직접 들어간 그 1분은 봉에 그 전 가격이 섞여 있어서 지금 가격만 본다
+      if(was==='in'&&c.state===was&&live&&last.t<c.openAt&&c.openAt<=now&&iBar(c,{t:last.t,o:last.c,h:last.c,l:last.c,c:last.c},null,ms)) changed=true;
+      if(c.state===was&&next>c.cursor){c.cursor=next;changed=true}
+    }
+    if(live){pPrices[IDEA_PRODUCT]=last.c;break}
+  }
+  return changed;
 }
 async function iTick(){
   if(iBusy||document.hidden||!iActive().length) return;
   iBusy=true;
-  const me=ideas;let changed=false, big=false;
-  const states=()=>me.list.map(c=>c.state+c.seen).join(), before=states();
+  const me=ideas, look=()=>me.list.map(c=>c.state+c.touchBar).join(), before=look();
   try{
-    let cur=Math.min(...iActive().map(c=>c.cursor));
-    for(;;){ // pSettle과 같은 방식: 1분봉, 하루 넘게 밀렸으면 15분봉
-      const now=Date.now(), old=now-cur>864e5, wide=old&&cur%MIN15===0, ms=wide?MIN15:MIN1;
-      const end=wide?Math.min(cur+MIN15*900,Math.floor(now/MIN15)*MIN15):old?(Math.floor(cur/MIN15)+1)*MIN15:cur+MIN1*900;
-      const ks=await pKlines(IDEA_PRODUCT,wide?'15':'1',cur,end-1);
-      if(ideas!==me) return;
-      const next=Math.min(end,Math.floor(now/MIN1)*MIN1), last=ks[ks.length-1];
-      for(const c of iActive()){
-        const was=c.state;
-        for(const k of ks){
-          if(k.t<c.since||k.t<c.cursor) continue;
-          if(iBar(c,k,Math.min(now,k.t+ms-1))) changed=true;
-          if(c.state!==was) break;
-        }
-        // 적거나 들어간 그 1분은 봉에 그 전 가격이 섞여 있어서 지금 가격만 본다
-        if(c.state===was&&end>now&&last&&c.since<=now&&iBar(c,{t:Math.floor(now/MIN1)*MIN1,o:last.c,h:last.c,l:last.c},now)) changed=true;
-        if(c.state===was&&next>c.cursor){c.cursor=next;changed=true}
-      }
-      if(end>now){if(last)pPrices[IDEA_PRODUCT]=last.c;break}
-      cur=next;
-      if(!iActive().length) break;
-    }
+    const a=await iWalk(()=>ideas.list.filter(c=>c.state==='wait'),false); // 여기서 확정된 건 바로 아래에서 이어서 채점한다
+    if(ideas===me&&a) saveIdeas();
+    const b=ideas===me&&await iWalk(()=>ideas.list.filter(c=>c.state==='in'||c.state==='sig'),true);
+    if(ideas===me&&b) saveIdeas();
     iFail=false;
-  }catch(e){iFail=true}
+  }catch(e){iFail=true;if(ideas===me) saveIdeas()}
   finally{
     iBusy=false;
-    if(ideas===me){if(changed) saveIdeas();big=before!==states()}
-    if(big) iRefresh(); else iLive();
+    if(ideas===me&&before!==look()) iRefresh(); else iLive();
   }
 }
 
@@ -2568,7 +2596,7 @@ async function iEnter(id){
   if(iEntering) return;
   iEntering=true;iLive();
   try{
-    const find=()=>ideas.list.find(c=>c.id===id&&c.state==='wait');
+    const find=()=>ideas.list.find(c=>c.id===id&&(c.state==='wait'||c.state==='sig'));
     const why=(c,price)=>{const bad=pBadPrice(c,price), x=iPlan(c,price);return bad||(x.t.qty>0?'':'잔고의 1%로는 최소 수량도 안 돼.')||x.far};
     let price=await pPrice(IDEA_PRODUCT), c=find();
     if(!c) return;
@@ -2576,7 +2604,7 @@ async function iEnter(id){
     if(no){toast('기록하지 않았어. '+no);return}
     const ask=[];
     if(c.grade==='rest') ask.push('등급이 "쉬기"인 후보야.');
-    if(price<c.lo||price>c.hi) ask.push(`지금 가격 ${fmt(price,1)}은 가격대(${fmt(c.lo,1)}~${fmt(c.hi,1)}) 밖이야.`);
+    if(c.state==='wait'&&(price<c.lo||price>c.hi)) ask.push(`지금 가격 ${fmt(price,1)}은 가격대(${fmt(c.lo,1)}~${fmt(c.hi,1)}) 밖이야.`);
     if(pStreak()) ask.push('오늘 연속으로 2번 손절했어. 오늘은 쉬는 게 나을 수 있어.');
     if(ask.length){
       if(!confirm(ask.join('\n\n')+'\n\n그래도 들어간 걸로 기록할까?')) return;
@@ -2586,13 +2614,13 @@ async function iEnter(id){
       if(no){toast('기록하지 않았어. '+no);return}
     }
     const now=Date.now(), {t}=iPlan(c,price);
-    Object.assign(c,{state:'in',entry:price,qty:t.qty,cost:PAPER_COST,openAt:now,since:now,cursor:Math.floor(now/MIN1)*MIN1,seen:true});
+    Object.assign(c,{state:'in',entry:price,qty:t.qty,cost:PAPER_COST,openAt:now,cursor:Math.floor(now/MIN1)*MIN1,skip:''});
     if(saveIdeas()) toast(`${sideName(c.side)} 후보에 들어감: ${fmt(price,1)}. 손절과 목표 중 먼저 닿는 쪽으로 채점할게.`);
   }catch(e){toast('지금 가격을 못 받아서 기록하지 않았어. 잠시 뒤에 다시 눌러 줘.')}
   finally{iEntering=false;iRefresh()}
 }
 function iPass(id){
-  const c=ideas.list.find(c=>c.id===id&&c.state==='wait');
+  const c=ideas.list.find(c=>c.id===id&&(c.state==='wait'||c.state==='sig'));
   if(!c||!confirm('이 후보를 "지나감"으로 남길까? 다시 기다리는 상태로는 못 돌려.')) return;
   Object.assign(c,{state:'passed',closeAt:Date.now(),by:'직접 넘김'});saveIdeas();iRefresh();
 }
@@ -2605,48 +2633,51 @@ function iRemove(id){
 }
 
 /* 화면 */
-function iRefresh(){iAlert();if(view==='paper'){iDraw();pMarks();pEstimate()}}
-function iAlert(){
-  const hot=ideas.list.filter(c=>c.state==='wait'&&!c.seen);
-  $('ialert').hidden=!hot.length;
-  $('ialert').replaceChildren(...hot.map(c=>el('div',{className:'warn row',style:'justify-content:space-between'},
-    el('b',{textContent:`${sideName(c.side)} 후보 가격대 ${fmt(c.lo,1)}~${fmt(c.hi,1)}에 닿았어 (${GRADES[c.grade]}, ${pWhen(c.touchedAt)})`}),
-    el('span',{className:'row'},el('button',{type:'button',textContent:'후보 보기',onclick(){if(view!=='paper')setView('paper');$('ideabox').scrollIntoView()}}),
-      el('button',{type:'button',textContent:'확인했어',onclick(){c.seen=true;saveIdeas();iAlert()}})))));
-}
+function iRefresh(){if(view==='paper'){iDraw();pMarks();pEstimate();iDetail()}}
 function iCard(c){
   const btn=(textContent,onclick,className='')=>el('button',{type:'button',textContent,onclick,className});
   const top=el('b',{className:'num'}), head=el('div',{className:'row head',style:'margin:0'},el('b',{},el('span',{className:'igrade '+c.grade,textContent:GRADES[c.grade]}),` ${sideName(c.side)} ${fmt(c.lo,1)} ~ ${fmt(c.hi,1)}`),top);
   const body=[head];
   if(c.cond) body.push(el('p',{className:'preason',textContent:'조건: '+c.cond}));
-  body.push(el('p',{className:'dim num',textContent:`손절 ${fmt(c.stop,1)}, 목표 ${fmt(c.target,1)}`}));
+  body.push(el('p',{className:'dim num',textContent:`${c.ok?`확인 ${fmt(c.ok,1)} ${c.side>0?'위':'아래'}에서 15분봉 마감, `:''}손절 ${fmt(c.stop,1)}, 목표 ${fmt(c.target,1)}`}));
   const hist=[c.n!==null?`${fmt(c.n,0)}번`:'',c.win!==null?`승률 ${fmt(c.win,1)}%`:'',c.even!==null?`본전 승률 ${fmt(c.even,1)}%`:''].filter(Boolean);
   if(hist.length) body.push(el('p',{className:'dim num',textContent:'과거 성적: '+hist.join(', ')}));
-  if(c.state==='wait') body.push(...iPlanText(c,iEdge(c)));
+  if(c.state==='wait'){
+    body.push(...iPlanText(c,iEdge(c)));
+    if(c.grade==='rest') body.push(el('p',{className:'dim',textContent:'쉬기 등급이라 다이아몬드와 자동 모의 진입이 없어.'}));
+    else if(!c.ok) body.push(el('p',{className:'warn',textContent:'확인 가격이 없어서 다이아몬드가 뜨지 않아. 수정에서 넣어 줘.'}));
+    body.push(el('p',{className:'dim num',textContent:`${c.touchedAt?`가격대에 닿음 ${pWhen(c.touchedAt)}. `:''}${pWhen(c.since+IDEA_WAIT)}까지 확정되지 않으면 지나감`}));
+  }
+  if(c.sigAt) body.push(el('p',{className:'dim num',textContent:`◆ 확정 ${pWhen(c.sigAt)}, 15분봉 마감 ${fmt(c.sigClose,1)}${c.skip?`. 모의 진입 안 함: ${c.skip}`:''}`}));
   if(c.entry) body.push(el('p',{className:'dim num',textContent:`들어감 ${pWhen(c.openAt)}, ${fmt(c.entry,1)}, ${fmt(c.qty,3)} BTC, 강제 청산 약 ${fmt(pLiq(c),1)}`}));
   if(c.state==='done') body.push(el('p',{className:'dim num',textContent:`${c.by} ${pWhen(c.closeAt)}, ${fmt(c.exit,1)}`}));
+  if(c.state==='failed') body.push(el('p',{className:'dim num',textContent:`실패한 자리 ${pWhen(c.closeAt)} (${c.by})`}));
   if(c.state==='passed') body.push(el('p',{className:'dim num',textContent:`지나감 ${pWhen(c.closeAt)} (${c.by})`}));
   if(c.memo) body.push(el('p',{className:'preason',textContent:'메모: '+c.memo}));
-  if(c.state==='wait'){
-    const go=btn('들어감',()=>iEnter(c.id),'primary');
-    body.push(el('div',{className:'row',style:'margin-top:8px'},go,btn('지나감',()=>iPass(c.id)),btn('수정',()=>{iQueue=[];iOpen(c,c.id)},'quiet'),btn('지우기',()=>iRemove(c.id),'quiet')));
+  if(c.state==='wait'&&c.ok&&c.grade!=='rest'){
+    const box=el('input',{type:'checkbox',checked:c.auto,onchange(){if(c.state!=='wait'){iRefresh();return}c.auto=box.checked;saveIdeas();iRefresh()}});
+    body.push(el('label',{className:'check'},box,el('span',{textContent:'확정되면 자동으로 모의 진입'})));
+  }
+  if(c.state==='wait'||c.state==='sig'){
+    const hand=c.state==='sig'||!c.auto||!c.ok||c.grade==='rest', go=hand?btn('들어감',()=>iEnter(c.id),'primary'):null; // 자동이면 직접 누를 일이 없다
+    body.push(el('div',{className:'row',style:'margin-top:8px'},...(go?[go]:[]),btn('지나감',()=>iPass(c.id)),...(c.state==='wait'?[btn('수정',()=>{iQueue=[];iOpen(c,c.id)},'quiet'),btn('지우기',()=>iRemove(c.id),'quiet')]:[])));
     iEls.push({c,top,go});
   }else if(c.state==='in') iEls.push({c,top});
   else if(c.state==='done'){const x=pNet(c,c.exit);top.textContent=usdtS(x);top.className='num '+tone(x)}
-  else top.textContent='지나감';
+  else top.textContent=c.state==='failed'?'실패한 자리':'지나감';
   return el('div',{className:'pcard'},...body);
 }
 function iDraw(){
   iEls=[];
   for(const [s,id] of [[1,'ilong'],[-1,'ishort']]){
-    const mine=iActive().filter(c=>c.side===s).sort((a,b)=>(a.state==='in'?0:1)-(b.state==='in'?0:1)||b.madeAt-a.madeAt);
+    const mine=iActive().filter(c=>c.side===s).sort((a,b)=>(a.state==='wait'?1:0)-(b.state==='wait'?1:0)||b.madeAt-a.madeAt);
     $(id).replaceChildren(...(mine.length?mine.map(iCard):[el('p',{className:'dim',textContent:`기다리는 ${sideName(s)} 후보가 없어.`})]));
   }
-  $('istats').replaceChildren(table([['방향'],['끝난 횟수','r'],['승률','r'],['한 번 평균','r'],['들고 있음','r'],['지나감','r']],[1,-1].map(s=>{
+  $('istats').replaceChildren(table([['방향'],['끝난 횟수','r'],['승률','r'],['한 번 평균','r'],['들고 있음','r'],['실패한 자리','r'],['지나감','r']],[1,-1].map(s=>{
     const all=ideas.list.filter(c=>c.side===s), done=all.filter(c=>c.state==='done'), n=done.length, sum=done.reduce((a,c)=>a+pNet(c,c.exit),0), of=k=>all.filter(c=>c.state===k).length+'번';
-    return el('tr',{},td(sideName(s)),td(n+'번','r'),td(n?fmt(done.filter(c=>pNet(c,c.exit)>0).length/n*100,1)+'%':'-','r'),td(n?usdtS(sum/n):'-','r '+tone(sum)),td(of('in'),'r'),td(of('passed'),'r'));
+    return el('tr',{},td(sideName(s)),td(n+'번','r'),td(n?fmt(done.filter(c=>pNet(c,c.exit)>0).length/n*100,1)+'%':'-','r'),td(n?usdtS(sum/n):'-','r '+tone(sum)),td(of('in'),'r'),td(of('failed'),'r'),td(of('passed'),'r'));
   })));
-  const past=ideas.list.filter(c=>c.state==='done'||c.state==='passed').sort((a,b)=>b.closeAt-a.closeAt);
+  const past=ideas.list.filter(c=>['done','failed','passed'].includes(c.state)).sort((a,b)=>b.closeAt-a.closeAt);
   $('ipastwrap').hidden=!past.length;$('ipastname').textContent=`끝난 후보 ${past.length}개`;
   $('ipast').replaceChildren(...past.slice(0,100).map(iCard));
   iLive();
@@ -2658,8 +2689,40 @@ function iLive(){
     if(go) go.disabled=iEntering;
     if(!(p>0)){top.textContent='-';continue}
     if(c.state==='in'){const x=pNet(c,p);top.textContent=usdtS(x);top.className='num '+tone(x)}
+    else if(c.state==='sig') top.textContent='확정, 안 들어감';
+    else if(c.touchBar!==null) top.textContent='15분봉 마감 기다리는 중';
     else top.textContent=p>c.hi?`${fmt((p/c.hi-1)*100)}% 내려오면 닿음`:p<c.lo?`${fmt((c.lo/p-1)*100)}% 올라가면 닿음`:'지금 가격대 안';
   }
+}
+// 다이아몬드 자리(화면 좌표). 확정된 15분봉이 끝나는 봉에 붙인다. 같은 봉에 여러 개면 바깥쪽으로 쌓는다
+function iSpots(me){
+  const d=me.data, used={}, out=[];
+  for(const c of ideas.list){
+    if(!c.sigAt) continue;
+    const s=(c.sigAt-1)/1000+32400;
+    if(!d.length||s<d[0].time) continue;
+    let a=0, b=d.length-1;
+    while(a<b){const m=(a+b+1)>>1;if(d[m].time<=s)a=m;else b=m-1}
+    const x=me.chart.timeScale().timeToCoordinate(d[a].time), y=me.candle.priceToCoordinate(c.side>0?d[a].low:d[a].high), key=a+'/'+c.side;
+    if(x===null||y===null) continue;
+    const n=used[key]=(used[key]??-1)+1;
+    out.push({c,x,y:y+c.side*(16+n*18)});
+  }
+  return out;
+}
+let iShown='';
+function iTap(me,point){
+  const near=iSpots(me).map(g=>[Math.hypot(g.x-point.x,g.y-point.y),g.c.id]).sort((a,b)=>a[0]-b[0])[0];
+  iShown=near&&near[0]<=20?near[1]:'';iDetail();
+}
+function iDetail(){
+  const c=ideas.list.find(c=>c.id===iShown&&c.sigAt), box=$('idetail');
+  box.hidden=!c;
+  if(!c) return;
+  const x=c.state==='done'?pNet(c,c.exit):null, row=(a,b,cls='')=>[el('dt',{textContent:a}),el('dd',{className:'num '+cls,textContent:b})];
+  const result=c.state==='done'?`${c.res==='목표'?'✓ 목표 도착':c.res===LIQ?'✕ 강제 청산':'✕ 손절'} ${pWhen(c.closeAt)}, ${usdtS(x)}`:c.res?`${c.res==='목표'?'✓ 목표 도착':'✕ 손절'} (안 들어감)`:c.state==='passed'?'지나감':'아직 안 나옴';
+  box.replaceChildren(el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`◆ ${sideName(c.side)} 확정 ${pWhen(c.sigAt)}`}),el('button',{type:'button',textContent:'닫기',onclick(){iShown='';iDetail()}})),
+    el('dl',{},...row('진입가',c.entry?fmt(c.entry,1):`안 들어감 (${c.skip})`),...row('손절가',fmt(c.stop,1)),...row('목표가',fmt(c.target,1)),...row('결과',result,x===null?'':tone(x))));
 }
 // 차트 뒤에 까는 가격대 띠
 function iBands(me,v){
@@ -2674,7 +2737,17 @@ function iBands(me,v){
       x.globalAlpha=1;x.font=`${Math.round(12*r)}px sans-serif`;x.textBaseline='bottom';x.fillText(`${sideName(c.side)} 후보${c.grade==='rest'?' (쉬기)':''}`,6*s.horizontalPixelRatio,y-2*r);x.restore();
     }
   })})};
-  return {paneViews:()=>[view],updateAllViews(){},
+  const gems={zOrder:()=>'top',renderer:()=>({draw:target=>target.useBitmapCoordinateSpace(s=>{
+    const x=s.context, h=s.horizontalPixelRatio, r=s.verticalPixelRatio;
+    for(const g of iSpots(me)){
+      const X=g.x*h, Y=g.y*r, a=7*r, won=g.c.res==='목표';
+      x.save();x.fillStyle=g.c.side>0?v('--up'):v('--down');x.strokeStyle=v('--panel');x.lineWidth=2*r;
+      x.beginPath();x.moveTo(X,Y-a);x.lineTo(X+a,Y);x.lineTo(X,Y+a);x.lineTo(X-a,Y);x.closePath();x.stroke();x.fill();
+      if(g.c.res){x.fillStyle=won?v('--up'):v('--down');x.font=`bold ${Math.round(13*r)}px sans-serif`;x.textBaseline='middle';x.lineWidth=3*r;const m=won?'✓':'✕';x.strokeText(m,X+a+2*h,Y);x.fillText(m,X+a+2*h,Y)}
+      x.restore();
+    }
+  })})};
+  return {paneViews:()=>[view,gems],updateAllViews(){},
     // 지금 가격에서 3% 안쪽인 띠는 화면에 들어오게 세로 범위를 넓힌다
     autoscaleInfo(){
       const p=pPrices[me.symbol], near=list().filter(c=>p>0&&c.lo<p*1.03&&c.hi>p*.97);
@@ -2900,7 +2973,7 @@ addEventListener('pageshow',e=>{if(e.persisted)checkVersion(true)});
 setInterval(()=>{if(!document.hidden)checkVersion(false)},6e5);
 checkVersion(true);
 
-setTimeout(()=>{iAlert();iTick()},0);
+setTimeout(iTick,0);
 
 applyTheme();
 setView(paper.last?'paper':view);
