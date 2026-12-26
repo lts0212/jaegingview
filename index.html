@@ -63,7 +63,7 @@ nav button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);b
 .head{justify-content:space-between;margin-bottom:12px}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 .bar{justify-content:space-between;gap:10px;margin-bottom:8px}
-#chart{height:min(68vh,720px);min-height:440px;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
+#chart{height:min(80vh,900px);min-height:440px;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
 #chart>div{height:100%}
 #chart .fail{padding:24px}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
@@ -106,8 +106,34 @@ dialog::backdrop{background:#0009}
 .parts{border:0;margin:0;padding:8px 0 0}
 .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 #histbox{height:180px;margin-top:6px}
-#stockchart{height:460px;margin-top:12px}
-#stockchart>div{height:100%}
+#stockchart{height:min(80vh,640px);margin-top:12px;display:flex;flex-direction:column;gap:6px}
+#stockchart>div{flex:1;min-height:0}
+#stockchart>button{align-self:flex-end}
+#modebar{margin-bottom:10px}
+#modebar>button{margin-left:auto}
+#stockchart .tradingview-widget-container{height:100%}
+/* 크게 보기: 차트가 화면 전체를 덮는다. 요소를 옮기지 않아서 그려 둔 선이 남는다 */
+body.fullon{overflow:hidden}
+.full{position:fixed;inset:0;z-index:5;width:100%;height:100vh!important;height:100dvh!important;margin:0!important;border:0;border-radius:0;background:var(--panel);
+  padding:6px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));display:flex;flex-direction:column}
+.full #chart{flex:1;height:auto;min-height:0;margin:6px 0 0}
+.full #symnote,.full #indbox,.full #addchart,.full #delchart{display:none}
+.full #modebar{margin-bottom:6px}
+.full .bar{gap:6px;margin:0}
+.full .bar>.row{flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.full .bar .row .row{flex-wrap:nowrap;flex:none}
+.full .bar button{flex:none;padding:5px 9px;min-height:36px}
+.full #pickbar{margin-top:6px}
+.full #picksum{margin-top:4px;min-height:0}
+@media(max-height:520px){
+  .full #charttop{display:flex;gap:6px;align-items:center}
+  .full #charttop .bar{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .full .bar>.row{flex:none;max-width:none}
+  .full #modebar{order:1;flex:none;flex-wrap:nowrap;margin:0}
+  .full #pickbar{display:flex;gap:10px;align-items:center}
+  .full #picksteps{flex:none;flex-wrap:nowrap}
+  .full #calib{margin:0}
+}
 .found{display:grid;gap:4px;margin-top:6px;max-height:230px;overflow-y:auto}
 .found button{text-align:left}
 [hidden]{display:none!important}
@@ -118,7 +144,7 @@ dialog::backdrop{background:#0009}
   section{padding:12px}
   header h1{width:100%}
   #trade label:has([type=datetime-local]){grid-column:1/-1}
-  #chart{height:62vh;min-height:380px}
+  #chart{height:74vh;height:74svh;min-height:420px;margin-inline:-12px;border-inline:0;border-radius:0}
   input,select,textarea,label.f>input,label.f>select,label.f>textarea{font-size:16px}
 }
 </style>
@@ -137,10 +163,12 @@ dialog::backdrop{background:#0009}
 
 <main id="tradeview">
   <section id="chartbox" aria-label="차트">
-    <div class="row seg" id="modes" style="margin-bottom:10px"></div>
+    <div id="charttop">
+    <div class="row" id="modebar"><div class="row seg" id="modes"></div><button id="full" type="button">크게 보기</button></div>
     <div class="row bar">
       <div class="row"><div class="row seg" id="symbols"></div><button id="addchart">+ 차트 추가</button><button class="quiet" id="delchart" hidden>이 차트 빼기</button></div>
       <div class="row seg" id="intervals"></div>
+    </div>
     </div>
     <p class="dim" id="symnote"></p>
     <div id="pickbar" hidden>
@@ -586,6 +614,32 @@ function indicatorNote(){
   $('indwarn').replaceChildren(...msgs.map(m=>el('p',{className:'warn',textContent:m})));
 }
 
+/* ---------- 크게 보기 ---------- */
+// 아이폰은 브라우저 전체 화면 기능이 막혀 있을 수 있어서, 차트로 화면을 덮고 되는 기기에서만 주소창까지 숨긴다
+let fullBox=null, fullScroll=0;
+function setFull(box){
+  if(box===fullBox) return;
+  const was=fullBox;fullBox=box;
+  if(was){was.classList.remove('full');was.querySelector('[data-full]').textContent='크게 보기'}
+  document.body.classList.toggle('fullon',!!box);
+  if(box){
+    fullScroll=scrollY;
+    box.classList.add('full');box.querySelector('[data-full]').textContent='닫기';
+    if(!(history.state&&history.state.full)){history.scrollRestoration='manual';history.pushState({full:true},'')} // 폰의 뒤로 가기로도 닫히게
+    if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen({navigationUI:'hide'}).catch(()=>{});
+  }else{
+    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    if(history.state&&history.state.full) history.back();
+    scrollTo(0,fullScroll);
+  }
+}
+$('full').dataset.full='';
+$('full').onclick=()=>setFull(fullBox?null:$('chartbox'));
+addEventListener('popstate',()=>{setFull(null);history.scrollRestoration='auto'});
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement)setFull(null)});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&fullBox&&!document.querySelector('dialog[open]'))setFull(null)});
+if(history.state&&history.state.full) history.replaceState(null,''); // 크게 본 채로 새로고침한 경우
+
 /* ---------- 가격 찍기 차트 (Lightweight Charts + 바이비트 공개 시세) ---------- */
 const BYBIT='https://api.bybit.com/v5/market/';
 const STEPS=[['entry','진입'],['stop','손절'],['target','목표']];
@@ -734,7 +788,7 @@ function drawPickBar(){
   }else if(r.bad) out.push(el('p',{className:'warn',textContent:r.msg}));
   else{
     out.push(el('p',{className:'dim',textContent:`차트를 누르면 ${STEPS.find(s=>s[0]===pickStep)[1]} 가격이 들어가.`}));
-    if(!(Number(c.balance)>0)) out.push(el('button',{textContent:'수량을 보려면 계좌 금액 넣기',style:'margin-top:6px',onclick(){calc.elements.balance.scrollIntoView({block:'center'});calc.elements.balance.focus()}}));
+    if(!(Number(c.balance)>0)) out.push(el('button',{textContent:'수량을 보려면 계좌 금액 넣기',style:'margin-top:6px',onclick(){setFull(null);calc.elements.balance.scrollIntoView({block:'center'});calc.elements.balance.focus()}}));
   }
   $('picksum').replaceChildren(...out);
 }
@@ -1171,7 +1225,9 @@ async function drawHist(){
 function showStockChart(x){
   const box=$('stockchart');box.hidden=!x;
   if(!x){box.replaceChildren();return}
-  drawWidget(box,`BYBIT:${x.sym}.P`,'D',['STD;SMA']);
+  const inner=el('div'), b=el('button',{type:'button',textContent:'크게 보기',onclick:()=>setFull(fullBox?null:box)});
+  b.dataset.full='';box.replaceChildren(b,inner);
+  drawWidget(inner,`BYBIT:${x.sym}.P`,'D',['STD;SMA']);
   box.scrollIntoView({block:'nearest'});
 }
 
