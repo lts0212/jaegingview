@@ -112,11 +112,25 @@ dialog::backdrop{background:#0009}
 #modebar{margin-bottom:10px}
 #modebar>button{margin-left:auto}
 #stockchart .tradingview-widget-container{height:100%}
+.pcard{border-top:1px solid var(--line);padding:10px 0}
+.pcard:first-child{border-top:0;padding-top:0}
+.preason{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+#plog,#alog{max-height:520px;overflow-y:auto}
+#autobox{grid-column:1/-1}
+#atable button{padding:5px 10px;min-height:34px}
+#pchart{height:min(74vh,820px);min-height:420px;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:8px}
+#pchart .fail{padding:24px}
+#pside button{flex:1}
+.pfill{display:flex;gap:6px;margin-top:3px}
+.pfill input{min-width:0}
+.pfill button{flex:none;padding-inline:9px}
+.pfill button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 /* 크게 보기: 차트가 화면 전체를 덮는다. 요소를 옮기지 않아서 그려 둔 선이 남는다 */
 body.fullon{overflow:hidden}
 .full{position:fixed;inset:0;z-index:5;width:100%;height:100vh!important;height:100dvh!important;margin:0!important;border:0;border-radius:0;background:var(--panel);
   padding:6px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));display:flex;flex-direction:column}
 .full #chart{flex:1;height:auto;min-height:0;margin:6px 0 0}
+.full #pchart{flex:1;height:auto;min-height:0;margin:6px 0 0}
 .full #symnote,.full #indbox,.full #addchart,.full #delchart{display:none}
 .full #modebar{margin-bottom:6px}
 .full .bar{gap:6px;margin:0}
@@ -140,7 +154,8 @@ body.fullon{overflow:hidden}
 @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){
   header,.notice,main,nav{padding-inline:10px}
-  nav button{flex:1}
+  nav button{flex:1;padding-inline:4px}
+  #pchart{height:62vh;height:62svh;min-height:360px;margin-inline:-12px;border-inline:0;border-radius:0}
   section{padding:12px}
   header h1{width:100%}
   #trade label:has([type=datetime-local]){grid-column:1/-1}
@@ -210,6 +225,7 @@ body.fullon{overflow:hidden}
         <label class="f"><span id="feelabel"></span><input name="fee" type="number" min="0" step="any" inputmode="decimal"></label>
         <label class="f" id="levwrap">레버리지 (선택)<input name="lev" type="number" min="1" step="any" inputmode="decimal"></label>
       </form>
+      <button type="button" class="primary" id="tolog" style="margin-top:12px;width:100%">매매 기록에 넣기</button>
       <div class="result" id="result"></div>
     </section>
   </div>
@@ -219,6 +235,51 @@ body.fullon{overflow:hidden}
     <div class="stats num" id="stats"></div>
     <div id="curve"></div>
     <div class="table" id="trades"></div>
+  </section>
+</main>
+
+<main id="paper" hidden>
+  <section id="pchartbox" aria-label="모의 매매 차트">
+    <div class="row head" style="margin-bottom:8px"><h2>모의 매매</h2><button type="button" id="pfull">크게 보기</button></div>
+    <div class="row bar"><div class="row seg" id="psymbols"></div><div class="row seg" id="pintervals"></div></div>
+    <p class="dim" id="pnas" hidden>NAS100은 바이비트 시세를 받을 수 없어서 24시간 열려 있는 다른 나스닥100 선물 가격으로 체결해.</p>
+    <p class="warn" id="pstale" hidden>시세가 잠시 끊겼어. 지금 보이는 가격은 옛날 가격일 수 있어.</p>
+    <p class="warn" id="ppickhint" hidden></p>
+    <div id="pchart"></div>
+  </section>
+  <div class="side">
+    <section aria-label="모의 주문">
+      <div class="qty" id="pacct"></div>
+      <form id="porder" class="grid2">
+        <div class="row seg wide" id="pside"></div>
+        <label class="f" id="plevwrap"><span id="plevlabel"></span><input name="lev" type="number" min="1" step="any" inputmode="decimal"></label>
+        <label class="f"><span id="pqtylabel"></span><input name="qty" type="number" min="0" step="any" inputmode="decimal" required></label>
+        <div><label class="f" for="pstop">손절가 (선택)</label><div class="pfill"><input id="pstop" name="stop" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="ppstop" aria-label="손절가 차트에서 찍기">찍기</button></div></div>
+        <div><label class="f" for="ptarget">목표가 (선택)</label><div class="pfill"><input id="ptarget" name="target" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="pptarget" aria-label="목표가 차트에서 찍기">찍기</button></div></div>
+        <label class="f wide">진입 이유<textarea name="reason" rows="2" maxlength="1000" placeholder="왜 지금 들어가는지"></textarea></label>
+        <div class="wide num" id="pest"></div>
+        <button class="primary wide" id="pgo"></button>
+      </form>
+    </section>
+    <section aria-labelledby="poh"><div class="row head"><h2 id="poh">들고 있는 포지션</h2></div><div id="popen"></div></section>
+    <section aria-labelledby="plh"><div class="row head"><h2 id="plh">진입·청산 기록</h2><span class="dim" id="pcount"></span></div><div id="plog"></div>
+      <p class="dim" style="margin-top:10px">연습용이라 실제 매매일지, 자산관리와 따로 저장돼. 수수료는 진입과 청산에 0.055%씩이고, 펀딩비와 체결 밀림은 빠져 있어. 강제 청산 가격은 바이비트 유지 증거금 비율로 계산한 대략의 값이야. 나스닥은 레버리지 칸이 없고 평가 잔고가 0이 되면 청산돼.</p>
+      <button type="button" class="quiet" id="preset">모의 매매 처음부터 다시</button></section>
+  </div>
+  <section id="autobox" aria-labelledby="ah">
+    <div class="row head"><h2 id="ah">자동 연습</h2><span class="dim" id="astate"></span></div>
+    <p class="dim">비트코인 5분봉에서 네 방식이 신호가 나올 때마다 같은 조건으로 가상 매매해. 위의 가상 잔고와도 따로 계산해.</p>
+    <form id="aform" class="row" style="margin-top:10px;align-items:flex-end">
+      <label class="f" style="width:110px">레버리지 (배)<input name="lev" type="number" min="1" max="150" step="any" inputmode="decimal" required></label>
+      <label class="f" style="flex:1;min-width:190px;max-width:300px">손절 / 목표<select name="plan"><option value="c">1% / 2%</option><option value="b">0.6% / 1.2%</option><option value="a">0.3% / 0.6%</option></select></label>
+      <button class="primary" id="ago"></button><button type="button" class="quiet" id="areset">처음부터 다시</button>
+    </form>
+    <div id="ahint" style="margin-top:8px"></div>
+    <p class="warn" id="afail" hidden>시세를 못 받아서 자동 연습이 밀렸어. 다시 받으면 밀린 것부터 채울게.</p>
+    <div class="table num" id="atable"></div>
+    <p class="dim" id="anote" style="margin-top:8px"></p>
+    <div id="alog" style="margin-top:12px"></div>
+    <p class="dim" style="margin-top:10px">연습 결과가 좋아도 실제 매매에서 번다는 뜻은 아니야. 이 창을 닫아도 다음에 모의 매매 탭을 열면 밀린 신호를 지난 시세로 채워.</p>
   </section>
 </main>
 
@@ -697,12 +758,21 @@ async function startPick(){
   }
 }
 function buildPick(me,box){
-  const L=LightweightCharts, css=getComputedStyle(document.documentElement), v=n=>css.getPropertyValue(n).trim();
   const p=PRODUCTS[me.symbol], decimals=(String(p.tick).split('.')[1]||'').length;
+  const v=makeChart(me,box,decimals,state.interval);
   me.color={entry:v('--accent'),stop:v('--down'),target:v('--up')};
+  me.chart.subscribeClick(e=>{
+    if(!e.point||(e.paneIndex||0)!==0) return;
+    const raw=me.candle.coordinateToPrice(e.point.y);
+    if(raw>0) setPick(me.symbol,(Math.round(raw/p.tick)*p.tick).toFixed(decimals));
+  });
+  drawLines();
+}
+function makeChart(me,box,decimals,interval){
+  const L=LightweightCharts, css=getComputedStyle(document.documentElement), v=n=>css.getPropertyValue(n).trim(), p=PRODUCTS[me.symbol];
   me.chart=L.createChart(box,{autoSize:true,layout:{background:{color:v('--panel')},textColor:v('--ink'),panes:{separatorColor:v('--line')}},
     grid:{vertLines:{color:v('--line')+'66'},horzLines:{color:v('--line')+'66'}},crosshair:{mode:0},
-    rightPriceScale:{borderColor:v('--line')},timeScale:{borderColor:v('--line'),timeVisible:state.interval!=='D',secondsVisible:false},localization:{locale:'ko-KR'}});
+    rightPriceScale:{borderColor:v('--line')},timeScale:{borderColor:v('--line'),timeVisible:interval!=='D',secondsVisible:false},localization:{locale:'ko-KR'}});
   me.candle=me.chart.addSeries(L.CandlestickSeries,{upColor:v('--up'),downColor:v('--down'),borderVisible:false,wickUpColor:v('--up'),wickDownColor:v('--down'),
     priceFormat:{type:'price',precision:decimals,minMove:p.tick}});
   me.extra=[];
@@ -722,12 +792,7 @@ function buildPick(me,box){
   me.chart.panes().forEach((x,i)=>x.setStretchFactor(i?1:4));
   paint(me);
   me.chart.timeScale().setVisibleLogicalRange({from:me.data.length-(innerWidth<700?55:110),to:me.data.length+5});
-  me.chart.subscribeClick(e=>{
-    if(!e.point||(e.paneIndex||0)!==0) return;
-    const raw=me.candle.coordinateToPrice(e.point.y);
-    if(raw>0) setPick(me.symbol,(Math.round(raw/p.tick)*p.tick).toFixed(decimals));
-  });
-  drawLines();
+  return v;
 }
 function paint(me){
   me.candle.setData(me.data);
@@ -902,12 +967,15 @@ function drawCalc(){
   box.replaceChildren(dl,
     ...warns.map(w=>el('p',{className:'warn',textContent:w})),
     el('p',{className:'dim',textContent:'급변할 때는 손절 가격보다 나쁘게 체결돼 손실이 더 커질 수 있어.',style:'margin-top:8px'}),spec);
-  if(r.qty>0){
-    const b=el('button',{textContent:'이 계획을 일지에 담기',style:'margin-top:10px;width:100%',onclick:()=>openTrade({product:state.calc.product,side:Number(state.calc.side),qty:r.qty,entry:r.entry,stop:r.stop,
-      checks:state.checks.length?`${state.checks.filter(c=>c.on).length}/${state.checks.length}`:''})});
-    box.append(b);
-  }
 }
+// 입력칸만 채운다. 기록은 창에서 저장을 눌러야 남는다
+$('tolog').onclick=()=>{
+  const r=size(state.calc);
+  if(r.msg){toast(r.msg);return}
+  if(!(r.qty>0)){toast('정한 한도로는 최소 단위도 못 들어가서 넣을 수량이 없어.');return}
+  openTrade({product:state.calc.product,side:Number(state.calc.side),qty:r.qty,entry:r.entry,stop:r.stop,
+    checks:state.checks.length?`${state.checks.filter(c=>c.on).length}/${state.checks.length}`:''});
+};
 
 /* ---------- 매매일지 ---------- */
 const pnl=t=>(t.exit-t.entry)*t.side*t.qty*PRODUCTS[t.product].mult-t.fee;
@@ -925,7 +993,7 @@ function drawJournal(){
     stat('손익비 (평균 수익÷평균 손실)',s.ratio===null?none:fmt(s.ratio)),stat('최대 낙폭 (고점 대비)',s.n?usd(-s.mdd):none,s.mdd>0?'down':''));
   drawCurve(s.curve);drawAssets();
   const box=$('trades');
-  if(!state.trades.length){box.replaceChildren(el('p',{className:'empty',textContent:'아직 기록이 없어. 계산기에서 담거나 기록 추가를 눌러 시작해.'}));return}
+  if(!state.trades.length){box.replaceChildren(el('p',{className:'empty',textContent:'아직 기록이 없어. 계산기에서 매매 기록에 넣기를 누르거나 기록 추가를 눌러 시작해.'}));return}
   const tb=el('tbody');
   const when=t=>t.closeAt||t.openAt;
   [...state.trades].sort((a,b)=>(a.exit===null?0:1)-(b.exit===null?0:1)||when(b).localeCompare(when(a))).forEach(t=>{
@@ -984,12 +1052,16 @@ tf.onsubmit=e=>{
 let view=state.view, prices={}, priceFail=false, priceTimer=null, priceBusy=false;
 const cashTotal=()=>state.cash.reduce((s,c)=>s+c.amount,0);
 function setView(v){
-  view=v;if(state.view!==v){state.view=v;save()}
-  $('tradeview').hidden=v!=='trade';$('assets').hidden=v!=='assets';$('budget').hidden=v!=='budget';
-  seg($('views'),[['trade','매매'],['assets','자산관리'],['budget','가계부']],view,setView);
+  const was=view;view=v;
+  if(v!=='paper'&&state.view!==v){state.view=v;save()}
+  if(paper.last!==(v==='paper')){paper.last=v==='paper';savePaper()}
+  if(was==='paper'&&v!=='paper') pLeave();
+  $('tradeview').hidden=v!=='trade';$('assets').hidden=v!=='assets';$('budget').hidden=v!=='budget';$('paper').hidden=v!=='paper';
+  seg($('views'),[['trade','매매'],['paper','모의 매매'],['assets','자산관리'],['budget','가계부']],view,setView);
   clearInterval(priceTimer);
   if(v==='assets'){drawAssets();refreshAll();priceTimer=setInterval(refreshAll,5000)}
   else if(v==='budget') drawBudget();
+  else if(v==='paper') pEnter();
   else if(chartWaiting) drawChart();
   scrollTo(0,0);
 }
@@ -1806,6 +1878,527 @@ $('bfile').onchange=async e=>{
   loadBudgetFile(raw);
 };
 
+/* ---------- 모의 매매 ---------- */
+// 실제 기록(state)과 섞이지 않게 저장 위치부터 따로 쓴다. 여기서는 state를 읽기만 하고 바꾸지 않는다
+const PAPER_KEY='trading-note-paper-v1', PAPER_START=1000, PAPER_FEE=.00055, MIN1=6e4, MIN15=9e5;
+const PAPER_PRODUCTS=Object.keys(PRODUCTS).filter(k=>!PRODUCTS[k].old);
+/* [포지션 크기 한도, 유지 증거금 비율, 최대 레버리지]
+   2026-12-26 확인: https://api.bybit.com/v5/market/risk-limit?category=linear&symbol=BTCUSDT (SOXLUSDT도 같은 주소) */
+const LEV_TIERS={BTCUSDT:[[300000,.0033,150],[2000000,.005,100]],SOXLUSDT:[[10000,.007,100],[50000,.01,50],[100000,.0125,40]]}, LIQ='강제 청산';
+const levTier=(product,size)=>LEV_TIERS[product].find(x=>size<=x[0]);
+// 격리 증거금 기준 대략의 강제 청산 가격. 레버리지 칸이 없던 때의 기록과 NAS100은 null
+function pLiq(t){
+  if(!t.lev||!LEV_TIERS[t.product]) return null;
+  const tier=levTier(t.product,t.entry*t.qty*PRODUCTS[t.product].mult)||LEV_TIERS[t.product][LEV_TIERS[t.product].length-1];
+  const v=t.entry*(1-t.side*(1/t.lev-tier[1]));
+  return v>0?v:null;
+}
+const paperNew=()=>({version:1,last:false,product:'BTCUSDT',interval:'15',lev:50,trades:[]});
+function cleanTrade(t){
+  const pos=v=>finite(v)&&v>0;
+  if(!t||!PAPER_PRODUCTS.includes(t.product)||![1,-1].includes(t.side)||![t.qty,t.entry,t.openAt,t.cursor].every(pos)||(t.exit!==null&&!(pos(t.exit)&&pos(t.closeAt)))) throw Error('기록이 잘못됨');
+  return {id:String(t.id),product:t.product,side:t.side,qty:t.qty,entry:t.entry,openAt:t.openAt,cursor:t.cursor,stop:pos(t.stop)?t.stop:null,target:pos(t.target)?t.target:null,lev:pos(t.lev)?t.lev:null,
+    reason:String(t.reason||'').slice(0,1000),exit:t.exit,closeAt:t.exit===null?null:t.closeAt,by:String(t.by||'').slice(0,20)};
+}
+function cleanPaper(raw){
+  if(!raw||raw.version!==1||!Array.isArray(raw.trades)) throw Error('형식이 다름');
+  const pos=v=>finite(v)&&v>0, out=paperNew();
+  out.last=raw.last===true;
+  if(PAPER_PRODUCTS.includes(raw.product)) out.product=raw.product;
+  if(Object.hasOwn(INTERVALS,raw.interval)) out.interval=raw.interval;
+  if(pos(raw.lev)&&raw.lev<=150) out.lev=raw.lev;
+  out.trades=raw.trades.map(cleanTrade);
+  return out;
+}
+function loadPaper(){
+  let saved=null;
+  try{saved=localStorage.getItem(PAPER_KEY);return saved?cleanPaper(JSON.parse(saved)):paperNew()}
+  catch(e){
+    if(saved) try{localStorage.setItem(PAPER_KEY+'-broken-'+Date.now(),saved)}catch(x){}
+    return paperNew();
+  }
+}
+let paper=loadPaper(), pPrices={}, pChart=null, pTimer=null, pTicking=false, pBusy=false, pSide=1, pPickField='', pLiveEls=new Map();
+const pf2=$('porder');
+function savePaper(){
+  try{localStorage.setItem(PAPER_KEY,JSON.stringify(paper));return true}
+  catch(e){toast('모의 매매를 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
+}
+// 다른 창에서 모의 매매를 하면 이 창도 맞춘다
+addEventListener('storage',e=>{if(e.key===PAPER_KEY){paper=loadPaper();if(view==='paper')pDraw()}});
+
+const usdt=n=>(n<0?'-':'')+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' USDT';
+const usdtS=n=>(n>0?'+':'')+usdt(n);
+const pDecimals=k=>(String(PRODUCTS[k].tick).split('.')[1]||'').length;
+const pValue=(t,price)=>price*t.qty*PRODUCTS[t.product].mult;
+const pFee=(t,price)=>pValue(t,price)*PAPER_FEE;
+const pGross=(t,price)=>(price-t.entry)*t.side*t.qty*PRODUCTS[t.product].mult;
+const pMargin=t=>pValue(t,t.entry)/(t.lev||PRODUCTS[t.product].maxLev);
+// 강제 청산되면 그 포지션에 넣은 증거금을 모두 잃는다
+const pNet=(t,price)=>t.by===LIQ?-pMargin(t)-pFee(t,t.entry):pGross(t,price)-pFee(t,t.entry)-pFee(t,price);
+const pOpen=()=>paper.trades.filter(t=>t.exit===null);
+function pAccount(){
+  let wallet=PAPER_START, live=0, margin=0, known=true;
+  for(const t of paper.trades){
+    if(t.exit!==null){wallet+=pNet(t,t.exit);continue}
+    wallet-=pFee(t,t.entry);margin+=pMargin(t);
+    if(pPrices[t.product]>0) live+=pGross(t,pPrices[t.product]); else known=false;
+  }
+  return {wallet,live,margin,known,equity:wallet+live,free:wallet+live-margin};
+}
+
+/* 시세: 가격 맞추기(shift)는 매매 화면용이라 모의 매매에서는 빼고 쓴다 */
+async function pKlines(product,interval,start,end){
+  if(product==='NAS100'){
+    const r=await fetch('https://api.hyperliquid.xyz/info',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(10000),
+      body:JSON.stringify({type:'candleSnapshot',req:{coin:'xyz:XYZ100',interval:HL_INTERVAL[interval][0],startTime:start,endTime:end}})});
+    if(!r.ok) throw Error('시세 오류');
+    return (await r.json()).map(k=>({t:k.t,o:+k.o,h:+k.h,l:+k.l,c:+k.c}));
+  }
+  return (await bybit(`kline?category=linear&symbol=${product}&interval=${interval}&start=${start}&end=${end}&limit=1000`))
+    .map(k=>({t:+k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4]})).reverse();
+}
+async function pPrice(product){
+  const v=product==='NAS100'?((await pKlines(product,'1',Date.now()-30*MIN1,Date.now())).pop()||{}).c:await lastPrice(product);
+  if(!(v>0)) throw Error('빈 시세');
+  return pPrices[product]=v;
+}
+// 봉 하나 안에서 손절과 목표에 모두 닿으면 먼저 닿은 쪽을 알 수 없어서 손절로 본다
+function pHit(t,k){
+  const up=t.side>0, liq=pLiq(t);
+  // 강제 청산 가격이 손절보다 가깝거나, 봉이 이미 그 너머에서 시작했으면 손절할 틈이 없다
+  if(liq&&(up?k.l<=liq:k.h>=liq)&&(!t.stop||(up?liq>=t.stop||k.o<=liq:liq<=t.stop||k.o>=liq))) return {by:LIQ,price:liq};
+  if(t.stop&&(up?k.l<=t.stop:k.h>=t.stop)) return {by:'손절',price:up?Math.min(t.stop,k.o):Math.max(t.stop,k.o)};
+  if(t.target&&(up?k.h>=t.target:k.l<=t.target)) return {by:'목표',price:up?Math.max(t.target,k.o):Math.min(t.target,k.o)};
+  return null;
+}
+function pFinish(t,price,by,at){
+  Object.assign(t,{exit:price,closeAt:Math.max(at,t.openAt),by});
+  toast(`모의 매매 ${by}: ${shortName(t.product)} ${t.side>0?'롱':'숏'} ${fmt(price,4)}, ${usdtS(pNet(t,price))}`);
+}
+// 창을 닫아 둔 동안 손절·목표에 닿았는지도 지난 1분봉으로 확인한다. 하루 넘게 밀렸으면 15분봉으로 훑는다
+async function pSettle(product){
+  const mine=()=>pOpen().filter(t=>t.product===product);
+  if(!mine().length) return false;
+  let cur=Math.min(...mine().map(t=>t.cursor)), changed=false;
+  for(;;){
+    const now=Date.now(), old=now-cur>864e5, wide=old&&cur%MIN15===0, ms=wide?MIN15:MIN1;
+    const end=wide?Math.min(cur+MIN15*900,Math.floor(now/MIN15)*MIN15):old?(Math.floor(cur/MIN15)+1)*MIN15:cur+MIN1*900;
+    const ks=await pKlines(product,wide?'15':'1',cur,end-1);
+    const next=Math.min(end,Math.floor(now/MIN1)*MIN1), last=ks[ks.length-1];
+    for(const t of mine()){ // 기다리는 동안 청산됐을 수 있어서 다시 고른다
+      for(const k of ks){
+        if(k.t<t.openAt||k.t<t.cursor) continue;
+        const hit=pHit(t,k);
+        if(hit){pFinish(t,hit.price,hit.by,Math.min(now,k.t+ms-1));changed=true;break}
+      }
+      // 진입한 그 1분은 봉에 진입 전 가격이 섞여 있어서 지금 가격만 본다
+      if(t.exit===null&&end>now&&last&&t.openAt<=now){
+        const hit=pHit(t,{o:last.c,h:last.c,l:last.c});
+        if(hit){pFinish(t,last.c,hit.by,now);changed=true}
+      }
+      if(t.exit===null&&next>t.cursor){t.cursor=next;changed=true}
+    }
+    if(end>now){if(last)pPrices[product]=last.c;break}
+    cur=next;
+    if(!mine().length) break;
+  }
+  if(changed) savePaper();
+  return changed;
+}
+function pBroke(){
+  const a=pAccount();
+  if(!pOpen().length||!a.known||a.equity>0) return;
+  pOpen().forEach(t=>pFinish(t,pPrices[t.product],'잔고 소진',Date.now()));
+  savePaper();toast('가상 잔고가 다 떨어져서 모의 포지션을 모두 청산했어.');
+}
+async function pTick(){
+  if(pTicking||document.hidden||view!=='paper') return;
+  pTicking=true;
+  const before=pOpen().length;
+  try{
+    const got=await Promise.allSettled([...new Set(pOpen().map(t=>t.product))].map(pSettle));
+    const bad=got.some(g=>g.status==='rejected');
+    pBroke();
+    await Promise.all([pPollChart(),aRun(),...(aCells.length&&paper.product!=='BTCUSDT'?[pPrice('BTCUSDT')]:[])]);
+    aTick();
+    pStale(bad);
+  }catch(e){pStale(true)}
+  finally{pTicking=false}
+  if(view!=='paper') return;
+  if(pOpen().length!==before) pDraw(); else pLive();
+}
+function pStale(bad){$('pstale').hidden=!bad}
+
+/* 진입, 청산 */
+function pRead(){
+  const f=pf2.elements, n=k=>f[k].value===''?null:Number(f[k].value);
+  return {product:paper.product,side:pSide,lev:LEV_TIERS[paper.product]?n('lev'):null,qty:n('qty'),stop:n('stop'),target:n('target'),reason:f.reason.value.trim()};
+}
+function pCheck(o,price){
+  const p=PRODUCTS[o.product], a=pAccount(), size=o.qty*price*p.mult;
+  if(!(o.qty>0)) return '수량을 넣어 줘.';
+  if(Math.abs(o.qty/p.step-Math.round(o.qty/p.step))>1e-6) return `수량은 ${p.step} ${p.unit} 단위로 넣어 줘.`;
+  if(p.minNotional&&size<p.minNotional) return `포지션 크기가 ${p.minNotional} USDT보다 작아서 주문할 수 없어.`;
+  if(o.stop!==null&&!(o.stop>0&&(price-o.stop)*o.side>0)) return `${o.side>0?'롱은 손절가가 현재가보다 낮아야':'숏은 손절가가 현재가보다 높아야'} 해.`;
+  if(o.target!==null&&!(o.target>0&&(o.target-price)*o.side>0)) return `${o.side>0?'롱은 목표가가 현재가보다 높아야':'숏은 목표가가 현재가보다 낮아야'} 해.`;
+  const tier=LEV_TIERS[o.product]&&levTier(o.product,size), lev=o.lev||p.maxLev;
+  if(LEV_TIERS[o.product]){
+    if(!(o.lev>=1&&o.lev<=p.maxLev)) return `레버리지는 1~${p.maxLev}배로 넣어 줘.`;
+    if(!tier) return '포지션 크기가 너무 커. 수량을 줄여 줘.';
+    if(o.lev>tier[2]) return `포지션 크기가 이 정도면 레버리지는 최대 ${tier[2]}배야.`;
+  }
+  if(!a.known) return '들고 있는 포지션의 시세를 기다리는 중이야. 잠시 뒤에 다시 눌러 줘.';
+  if(size/lev+size*PAPER_FEE>a.free) return `증거금 ${usdt(size/lev)}가 필요해서 가상 잔고로는 못 잡아. 수량을 줄여 줘.`;
+  return '';
+}
+async function pRun(work){
+  if(pBusy) return;
+  pBusy=true;pButtons();
+  try{await work()}
+  catch(e){toast('지금 가격을 못 받아서 체결하지 않았어. 잠시 뒤에 다시 눌러 줘.')}
+  finally{pBusy=false;pButtons()}
+}
+pf2.onsubmit=e=>{
+  e.preventDefault();
+  pRun(async()=>{
+    const o=pRead(), price=await pPrice(o.product), err=pCheck(o,price);
+    if(err){toast(err);return}
+    const now=Date.now();
+    paper.trades.push({id:newId(),...o,entry:price,openAt:now,cursor:Math.floor(now/MIN1)*MIN1,exit:null,closeAt:null,by:''});
+    const ok=savePaper();
+    for(const k of ['qty','stop','target','reason']) pf2.elements[k].value='';
+    pPickField='';pDraw();
+    if(ok) toast(`모의 ${o.side>0?'롱':'숏'} 진입: ${fmt(price,4)}`);
+  });
+};
+const pClose=id=>pRun(async()=>{
+  const find=()=>paper.trades.find(t=>t.id===id&&t.exit===null);
+  if(!find()) return;
+  await pSettle(find().product); // 이미 손절·목표에 닿았으면 그 가격이 먼저다
+  if(find()){
+    const price=await pPrice(find().product), t=find();
+    if(t){pFinish(t,price,'직접 청산',Date.now());savePaper()}
+  }
+  pDraw();
+});
+$('preset').onclick=()=>{
+  if(pBusy||!confirm('모의 매매 기록을 모두 지우고 가상 잔고 1,000 USDT로 다시 시작할까? 실제 기록은 그대로야.')) return;
+  paper.trades=[];savePaper();pDraw();
+};
+
+/* 화면 */
+function pButtons(){
+  $('pgo').disabled=pBusy;$('pgo').textContent=pBusy?'처리하는 중':`${pSide>0?'롱':'숏'} 진입 (현재가)`;
+  for(const x of pLiveEls.values()) x.button.disabled=pBusy;
+}
+function pControls(){
+  const p=PRODUCTS[paper.product];
+  seg($('psymbols'),PAPER_PRODUCTS.map(k=>[k,CHARTS[PRODUCTS[k].chart].name]),paper.product,k=>{
+    if(k===paper.product) return;
+    paper.product=k;savePaper();for(const n of ['qty','stop','target']) pf2.elements[n].value='';
+    pPickField='';pDraw();pStartChart();
+  });
+  seg($('pintervals'),['1','5','15','60','240','D'].map(k=>[k,INTERVALS[k]]),paper.interval,k=>{paper.interval=k;savePaper();pControls();pStartChart()});
+  seg($('pside'),[[1,'롱 (매수)'],[-1,'숏 (매도)']],pSide,k=>{pSide=k;pControls()});
+  $('pqtylabel').textContent=`수량 (${p.unit}, 최소 ${p.step})`;
+  $('pnas').hidden=paper.product!=='NAS100';
+  const levBox=pf2.elements.lev;
+  $('plevwrap').hidden=!LEV_TIERS[paper.product];levBox.max=p.maxLev;$('plevlabel').textContent=`레버리지 (최대 ${p.maxLev}배)`;
+  if(document.activeElement!==levBox) levBox.value=Math.min(paper.lev,p.maxLev);
+  for(const [k,id] of [['stop','ppstop'],['target','pptarget']]) $(id).setAttribute('aria-pressed',pPickField===k);
+  $('ppickhint').hidden=!pPickField;
+  $('ppickhint').textContent=`차트를 누르면 ${pPickField==='stop'?'손절가':'목표가'}에 들어가.`;
+  pButtons();pEstimate();
+}
+for(const [k,id] of [['stop','ppstop'],['target','pptarget']]) $(id).onclick=()=>{pPickField=pPickField===k?'':k;pControls();if(pPickField)$('pchartbox').scrollIntoView({block:'nearest'})};
+pf2.oninput=e=>{
+  if(e.target.name==='lev'){const v=Number(e.target.value);if(v>=1&&v<=PRODUCTS[paper.product].maxLev){paper.lev=v;savePaper()}}
+  pEstimate();pLines();
+};
+function pEstimate(){
+  const o=pRead(), price=pPrices[paper.product], p=PRODUCTS[paper.product], out=[];
+  out.push(el('p',{},'현재가 ',el('b',{textContent:price>0?fmt(price,4):'-'})));
+  if(price>0&&o.qty>0){
+    const t={...o,entry:price}, a=pAccount(), size=pValue(t,price);
+    out.push(el('p',{className:'dim',textContent:`포지션 크기 ${usdt(size)}${a.equity>0?` (평가 잔고의 ${fmt(size/a.equity,1)}배)`:''}, 진입 수수료 ${usdt(pFee(t,price))}`}));
+    const liq=o.lev>=1?pLiq(t):null;
+    if(o.lev>=1) out.push(el('p',{className:'dim',textContent:`필요한 증거금 ${usdt(pMargin(t))}${liq?`, 강제 청산 약 ${fmt(liq,pDecimals(o.product))}`:''}`}));
+    if(liq&&o.stop>0&&(o.stop-liq)*o.side<=0) out.push(el('p',{className:'warn',textContent:'손절가에 닿기 전에 강제 청산돼. 레버리지를 낮추거나 손절가를 더 가깝게 잡아.'}));
+    const parts=[['손절되면',o.stop],['목표에 닿으면',o.target]].filter(x=>x[1]>0);
+    if(parts.length) out.push(el('p',{className:'dim'},...parts.flatMap(([n,v],i)=>[i?', ':'',n+' ',el('b',{className:tone(pNet(t,v)),textContent:usdtS(pNet(t,v))})]),' (수수료 포함)'));
+    const err=pCheck(o,price);
+    if(err) out.push(el('p',{className:'warn',textContent:err}));
+  }
+  $('pest').replaceChildren(...out);
+}
+const pWhen=ms=>new Date(ms-new Date(ms).getTimezoneOffset()*6e4).toISOString().slice(5,16).replace('T',' ');
+function pDraw(){
+  pControls();
+  pLiveEls=new Map();
+  $('popen').replaceChildren(...(pOpen().length?pOpen().map(t=>{
+    const pnl=el('b',{className:'num'}), now=el('span',{className:'num'}), button=el('button',{type:'button',textContent:'지금 가격에 청산',style:'width:100%;margin-top:8px',onclick:()=>pClose(t.id)});
+    pLiveEls.set(t.id,{t,pnl,now,button});
+    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${shortName(t.product)} ${t.side>0?'롱':'숏'} ${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}`}),pnl),
+      el('p',{className:'dim num'},`진입 ${fmt(t.entry,4)}, 지금 `,now),
+      el('p',{className:'dim num',textContent:`손절 ${t.stop?fmt(t.stop,4):'없음'}, 목표 ${t.target?fmt(t.target,4):'없음'}${t.lev?`, ${fmt(t.lev,0)}배${pLiq(t)?`, 강제 청산 약 ${fmt(pLiq(t),pDecimals(t.product))}`:''}`:''}`}),
+      ...(t.reason?[el('p',{className:'preason',textContent:t.reason})]:[]),button);
+  }):[el('p',{className:'dim',textContent:'들고 있는 모의 포지션이 없어.'})]));
+  const done=paper.trades.filter(t=>t.exit!==null).sort((a,b)=>b.closeAt-a.closeAt), wins=done.filter(t=>pNet(t,t.exit)>0).length;
+  $('pcount').textContent=done.length?`청산 ${done.length}번, 승률 ${fmt(wins/done.length*100,1)}%`:'';
+  $('plog').replaceChildren(...(done.length?done.map(t=>{
+    const x=pNet(t,t.exit);
+    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${shortName(t.product)} ${t.side>0?'롱':'숏'} ${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}`}),el('b',{className:'num '+tone(x),textContent:usdtS(x)})),
+      el('p',{className:'dim num',textContent:`진입 ${pWhen(t.openAt)}, ${fmt(t.entry,4)}`}),
+      el('p',{className:'dim num',textContent:`청산 ${pWhen(t.closeAt)}, ${fmt(t.exit,4)} (${t.by})`}),
+      el('p',{className:'dim num',textContent:`${t.lev?`${fmt(t.lev,0)}배, `:''}${t.by===LIQ?`증거금 ${usdt(pMargin(t))}를 모두 잃음`:`수수료 ${usdt(pFee(t,t.entry)+pFee(t,t.exit))}`}`}),
+      ...(t.reason?[el('p',{className:'preason',textContent:t.reason})]:[]));
+  }):[el('p',{className:'dim',textContent:'청산하면 여기에 진입과 청산이 남아.'})]));
+  pButtons();pLive();pMarks();
+}
+// 시세가 올 때는 숫자만 바꾼다. 버튼을 새로 그리면 누르는 도중에 사라질 수 있다
+function pLive(){
+  const a=pAccount();
+  $('pacct').replaceChildren(el('p',{className:'dim',textContent:'평가 잔고 (들고 있는 것의 손익 포함)'}),el('p',{className:'big num',textContent:a.known?usdt(a.equity):'-'}),
+    el('p',{className:'dim num'},`잔고 ${usdt(a.wallet)}, 처음보다 `,el('b',{className:a.known?tone(a.equity-PAPER_START):'',textContent:a.known?usdtS(a.equity-PAPER_START):'-'})));
+  for(const {t,pnl,now} of pLiveEls.values()){
+    const price=pPrices[t.product], x=price>0?pNet(t,price):null;
+    now.textContent=price>0?fmt(price,4):'-';pnl.textContent=x===null?'-':usdtS(x);pnl.className='num '+tone(x||0);
+  }
+  pEstimate();
+}
+
+/* 차트 */
+const pBar=k=>({time:k.t/1000+32400,open:k.o,high:k.h,low:k.l,close:k.c});
+function pStopChart(){if(!pChart)return;if(pChart.chart)pChart.chart.remove();pChart=null}
+async function pStartChart(){
+  pStopChart();
+  const box=$('pchart'), me=pChart={symbol:paper.product,interval:paper.interval,lines:[]};
+  box.replaceChildren(el('p',{className:'fail',textContent:'시세를 불러오는 중'}));
+  try{
+    const now=Date.now(), [ks]=await Promise.all([pKlines(me.symbol,me.interval,now-500*HL_INTERVAL[me.interval][1],now),loadLib()]);
+    if(pChart!==me) return;
+    if(!ks.length) throw Error('빈 시세');
+    me.data=ks.map(pBar);pPrices[me.symbol]=ks[ks.length-1].c;
+    box.replaceChildren();
+    const p=PRODUCTS[me.symbol], v=makeChart(me,box,pDecimals(me.symbol),me.interval);
+    me.color={entry:v('--accent'),stop:v('--down'),target:v('--up')};
+    me.marks=LightweightCharts.createSeriesMarkers(me.candle,[]);
+    me.chart.subscribeClick(e=>{
+      if(!pPickField||!e.point||(e.paneIndex||0)!==0) return;
+      const raw=me.candle.coordinateToPrice(e.point.y);
+      if(!(raw>0)) return;
+      pf2.elements[pPickField].value=(Math.round(raw/p.tick)*p.tick).toFixed(pDecimals(me.symbol));
+      pPickField='';pControls();pLines();
+    });
+    pMarks();pLive();
+  }catch(e){
+    if(pChart!==me) return;
+    pStopChart();
+    box.replaceChildren(el('div',{className:'fail'},el('p',{textContent:'시세를 불러오지 못했어. 인터넷 연결을 확인하고 다시 눌러 줘.'}),
+      el('button',{type:'button',textContent:'다시 불러오기',style:'margin-top:10px',onclick:pStartChart})));
+  }
+}
+async function pPollChart(){
+  const me=pChart;
+  if(!me||!me.candle) return;
+  // 마지막 봉부터 다시 받아서 화면이 멈춰 있던 동안의 봉도 채운다
+  const from=(me.data[me.data.length-1].time-32400)*1000, now=Date.now();
+  const fresh=(await pKlines(me.symbol,me.interval,Math.max(from,now-900*HL_INTERVAL[me.interval][1]),now)).map(pBar);
+  if(pChart!==me||!fresh.length) return;
+  const added=fresh[fresh.length-1].time!==me.data[me.data.length-1].time;
+  me.data=[...me.data.filter(k=>k.time<fresh[0].time),...fresh];
+  pPrices[me.symbol]=fresh[fresh.length-1].close;
+  paint(me);if(added)pMarks();
+}
+function pMarks(){
+  const me=pChart;
+  if(!me||!me.marks) return;
+  const at=ms=>{const s=ms/1000+32400;if(s<me.data[0].time)return null;let r=me.data[0].time;for(const k of me.data){if(k.time>s)break;r=k.time}return r};
+  const out=[];
+  for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):paper.trades).filter(t=>t.product===me.symbol)){
+    const name=t.side>0?'롱':'숏', a=at(t.openAt), b=t.exit===null?null:at(t.closeAt), below=t.side>0;
+    if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color.entry,text:name+' 진입'});
+    if(b!==null) out.push({time:b,position:below?'aboveBar':'belowBar',shape:'circle',color:pNet(t,t.exit)>0?me.color.target:me.color.stop,text:t.by==='직접 청산'?name+' 청산':`${name} ${t.by}`});
+  }
+  me.marks.setMarkers(out.sort((a,b)=>a.time-b.time));
+  pLines();
+}
+function pLines(){
+  const me=pChart;
+  if(!me||!me.candle) return;
+  me.lines.forEach(l=>me.candle.removePriceLine(l));me.lines=[];
+  const add=(price,kind,title,style)=>{if(price>0)me.lines.push(me.candle.createPriceLine({price,color:me.color[kind],lineWidth:style?1:2,lineStyle:style,axisLabelVisible:true,title}))};
+  for(const t of pOpen().filter(t=>t.product===me.symbol)){add(t.entry,'entry',t.side>0?'롱':'숏',0);add(t.stop,'stop','손절',0);add(t.target,'target','목표',0)}
+  const o=pRead();add(o.stop,'stop','넣을 손절',2);add(o.target,'target','넣을 목표',2);
+}
+/* ---------- 자동 연습: 네 방식을 같은 조건으로 가상 매매 ---------- */
+// 직접 하는 모의 매매와도 따로 저장한다. 끝난 5분봉만 차례로 읽어서, 창을 닫아 둔 동안의 신호도 다시 열면 채워진다
+const AUTO_KEY='trading-note-auto-v1', AUTO_MARGIN=100, AUTO_MAX=2000, MIN5=3e5, AUTO_WARM=400;
+const METHODS={
+  ema:{name:'평균선 추세',why:s=>s>0?'5분봉 짧은 평균선(9)이 긴 평균선(21) 위로 올라감. 15분봉도 오름세':'5분봉 짧은 평균선(9)이 긴 평균선(21) 아래로 내려감. 15분봉도 내림세'},
+  bb:{name:'볼린저밴드 돌파',why:s=>s>0?'5분봉이 볼린저밴드 위쪽 띠를 뚫고 끝남':'5분봉이 볼린저밴드 아래쪽 띠를 뚫고 끝남'},
+  rsi:{name:'RSI 되돌림',why:s=>s>0?'RSI가 30 아래로 내려갔다가 다시 올라옴':'RSI가 70 위로 올라갔다가 다시 내려옴'},
+  macd:{name:'MACD 교차',why:s=>s>0?'MACD 선이 신호선 위로 올라감':'MACD 선이 신호선 아래로 내려감'}
+};
+const PLANS={a:{stop:.003,target:.006,hours:2},b:{stop:.006,target:.012,hours:4},c:{stop:.01,target:.02,hours:12}};
+const autoNew=()=>({version:1,on:false,startAt:null,cursor:0,lev:50,plan:'c',trades:[]});
+function loadAuto(){
+  let saved=null;
+  try{
+    saved=localStorage.getItem(AUTO_KEY);
+    if(!saved) return autoNew();
+    const raw=JSON.parse(saved), out=autoNew();
+    if(!raw||raw.version!==1||!Array.isArray(raw.trades)||!finite(raw.cursor)) throw Error('형식이 다름');
+    out.trades=raw.trades.map(t=>{if(!t||!Object.hasOwn(METHODS,t.m))throw Error('방식');return {...cleanTrade(t),m:t.m}});
+    out.startAt=finite(raw.startAt)?raw.startAt:null;out.cursor=raw.cursor;out.on=raw.on===true&&out.startAt!==null;
+    if(finite(raw.lev)&&raw.lev>=1&&raw.lev<=150) out.lev=raw.lev;
+    if(Object.hasOwn(PLANS,raw.plan)) out.plan=raw.plan;
+    return out;
+  }catch(e){
+    if(saved) try{localStorage.setItem(AUTO_KEY+'-broken-'+Date.now(),saved)}catch(x){}
+    return autoNew();
+  }
+}
+let auto=loadAuto(), aShow='', aBusy=false, aFail=false, aCells=[];
+function saveAuto(){
+  try{localStorage.setItem(AUTO_KEY,JSON.stringify(auto));return true}
+  catch(e){toast('자동 연습을 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
+}
+addEventListener('storage',e=>{if(e.key===AUTO_KEY){auto=loadAuto();if(view==='paper'){aDraw();pMarks()}}});
+
+function aCross(a,b,i){
+  if([a[i-1],b[i-1],a[i],b[i]].includes(null)) return 0;
+  return a[i-1]>b[i-1]&&a[i]<=b[i]?-1:a[i-1]<b[i-1]&&a[i]>=b[i]?1:0;
+}
+function aSignals(ks){
+  const c=ks.map(k=>k.c), e9=ema(c,9), e21=ema(c,21), r=rsi(c,14), m=macd(c), up=band(c,20,2), lo=band(c,20,-2);
+  const q=ks.map((k,i)=>i).filter(i=>(ks[i].t+MIN5)%MIN15===0), q9=ema(q.map(i=>c[i]),9), q21=ema(q.map(i=>c[i]),21); // 끝난 15분봉만
+  const trend=[];let j=0,cur=0;
+  for(let i=0;i<ks.length;i++){while(j<q.length&&q[j]<=i){if(q21[j]!==null)cur=q9[j]>q21[j]?1:-1;j++}trend.push(cur)}
+  return {
+    ema:i=>{const x=aCross(e9,e21,i);return x&&x===trend[i]?x:0},
+    bb:i=>up[i-1]===null?0:c[i-1]<=up[i-1]&&c[i]>up[i]?1:c[i-1]>=lo[i-1]&&c[i]<lo[i]?-1:0,
+    rsi:i=>r[i-1]===null?0:r[i-1]<30&&r[i]>=30?1:r[i-1]>70&&r[i]<=70?-1:0,
+    macd:i=>aCross(m.m,m.s,i)
+  };
+}
+// ks: 5분봉, now까지 끝난 봉만 처리한다. 신호가 난 봉 다음 봉의 시작 가격에 들어간다
+function aStep(a,ks,now){
+  const plan=PLANS[a.plan], sig=aSignals(ks);let changed=false;
+  for(let i=1;i<ks.length;i++){
+    const k=ks[i];
+    if(k.t<a.cursor) continue;
+    if(k.t+MIN5>now) break;
+    for(const m in METHODS){
+      const t=a.trades.find(t=>t.m===m&&t.exit===null);
+      if(t){
+        const hit=pHit(t,k)||(k.t+MIN5-t.openAt>=plan.hours*36e5?{by:'시간 끝',price:k.c}:null);
+        if(hit) Object.assign(t,{exit:hit.price,by:hit.by,closeAt:k.t+MIN5-1});
+        continue;
+      }
+      const s=a.on&&a.trades.length<AUTO_MAX?sig[m](i):0;
+      if(!s) continue;
+      const entry=ks[i+1]?ks[i+1].o:k.c, step=PRODUCTS.BTCUSDT.step, tick=PRODUCTS.BTCUSDT.tick, near=v=>Number((Math.round(v/tick)*tick).toFixed(1));
+      a.trades.push({m,id:newId(),product:'BTCUSDT',side:s,qty:Number((Math.floor(AUTO_MARGIN*a.lev/entry/step+1e-9)*step).toFixed(3)),entry,openAt:k.t+MIN5,cursor:k.t+MIN5,
+        stop:near(entry*(1-s*plan.stop)),target:near(entry*(1+s*plan.target)),lev:a.lev,reason:'',exit:null,closeAt:null,by:''});
+    }
+    a.cursor=k.t+MIN5;changed=true;
+  }
+  if(a.on&&a.trades.length>=AUTO_MAX){a.on=false;changed=true}
+  return changed;
+}
+const aLive=()=>auto.on||auto.trades.some(t=>t.exit===null);
+async function aRun(){
+  if(aBusy||!aLive()||Date.now()<auto.cursor+MIN5+2000) return;
+  aBusy=true;
+  const me=auto;let changed=false;
+  try{
+    for(;;){
+      const from=me.cursor, now=Date.now(), end=Math.min(from+(1000-AUTO_WARM)*MIN5,now);
+      const ks=await pKlines('BTCUSDT','5',from-AUTO_WARM*MIN5,end-1);
+      if(auto!==me) return;
+      if(!aStep(me,ks,Math.min(now,end))) break;
+      changed=true;
+      if(end>=now) break;
+    }
+    aFail=false;
+  }catch(e){aFail=true}
+  finally{aBusy=false;if(auto===me&&changed)saveAuto();if(auto===me&&view==='paper'){aDraw();if(changed)pMarks()}}
+}
+
+$('aform').onsubmit=async e=>{
+  e.preventDefault();
+  if(aBusy) return;
+  const f=e.target.elements, now=Math.floor(Date.now()/MIN5)*MIN5;
+  if(auto.on){auto.on=false;saveAuto();aDraw();toast('새로 들어가는 걸 멈췄어. 들고 있는 건 끝날 때까지 지켜볼게.');return}
+  if(auto.trades.length>=AUTO_MAX){toast(`기록이 ${AUTO_MAX}번 쌓여서 멈췄어. 처음부터 다시를 눌러야 이어서 할 수 있어.`);return}
+  if(!auto.trades.length){
+    const lev=Number(f.lev.value);
+    if(!(lev>=1&&lev<=150)){toast('레버리지는 1~150배로 넣어 줘.');return}
+    Object.assign(auto,{lev,plan:f.plan.value,startAt:Date.now()});
+  }else await aRun(); // 멈춰 둔 동안의 신호로는 들어가지 않게, 들고 있던 것만 먼저 따라잡는다
+  auto.cursor=Math.max(auto.cursor,now);auto.on=true;
+  if(saveAuto()) toast('자동 연습을 시작했어. 신호가 나오면 가상으로 들어갈게.');
+  aDraw();
+};
+$('aform').oninput=()=>aHint();
+$('areset').onclick=()=>{
+  if(aBusy||!confirm('자동 연습 기록을 모두 지울까? 직접 한 모의 매매와 실제 기록은 그대로야.')) return;
+  auto={...autoNew(),lev:auto.lev,plan:auto.plan};aShow='';saveAuto();aDraw();pMarks();
+};
+function aHint(){
+  const f=$('aform').elements, lev=Number(f.lev.value), plan=PLANS[f.plan.value], out=[];
+  if(lev>=1&&lev<=150){
+    const room=1/lev-LEV_TIERS.BTCUSDT[0][1], loss=Math.min(1,(plan.stop+2*PAPER_FEE)*lev);
+    out.push(el('p',{className:'dim',textContent:`한 번에 증거금 ${AUTO_MARGIN} USDT, 포지션 크기 ${fmt(AUTO_MARGIN*lev,0)} USDT. ${plan.hours}시간 안에 안 끝나면 그때 가격에 청산해.`}));
+    out.push(el('p',{className:room<=plan.stop?'warn':'dim',textContent:room<=plan.stop?`${fmt(lev,0)}배는 손절보다 강제 청산이 먼저 와. 약 ${fmt(room*100)}% 반대로 가면 증거금이 다 사라져.`
+      :`손절되면 수수료까지 증거금의 약 ${fmt(loss*100,0)}%를 잃고, 강제 청산은 약 ${fmt(room*100)}% 반대로 갔을 때야.`}));
+  }
+  $('ahint').replaceChildren(...out);
+}
+// 시세가 올 때는 들고 있는 것의 손익만 바꾼다
+function aTick(){const p=pPrices.BTCUSDT;for(const [c,t] of aCells)c.textContent=(t.side>0?'롱 ':'숏 ')+(p>0?usdtS(pNet(t,p)):'')}
+function aDraw(){
+  const f=$('aform').elements, begun=auto.trades.length>0||auto.on;
+  if(begun||document.activeElement!==f.lev) f.lev.value=begun?auto.lev:f.lev.value||auto.lev;
+  if(begun) f.plan.value=auto.plan;
+  f.lev.disabled=f.plan.disabled=begun;
+  $('ago').textContent=auto.on?'멈추기':begun?'이어서 하기':'자동 연습 시작';$('ago').classList.toggle('primary',!auto.on);
+  $('areset').hidden=!begun;$('afail').hidden=!aFail;
+  $('astate').textContent=auto.on?`켜져 있어. ${pWhen(auto.startAt)}부터`:begun?'멈춰 있어':'';
+  aHint();
+  aCells=[];
+  const price=pPrices.BTCUSDT, sum=l=>l.reduce((s,t)=>s+pNet(t,t.exit),0);
+  $('atable').replaceChildren(table([['방식'],['끝난 매매','r'],['승률','r'],['누적 손익','r'],['한 번 평균','r'],['강제 청산','r'],['지금']],Object.entries(METHODS).map(([m,x])=>{
+    const all=auto.trades.filter(t=>t.m===m), done=all.filter(t=>t.exit!==null), open=all.find(t=>t.exit===null), s=sum(done), n=done.length;
+    const b=el('button',{type:'button',textContent:x.name,onclick(){aShow=aShow===m?'':m;if(aShow&&paper.product!=='BTCUSDT')toast('비트코인 차트를 누르면 이 방식의 진입과 청산이 보여.');aDraw();pMarks()}});
+    b.setAttribute('aria-pressed',aShow===m);
+    const nowCell=td(open?'':auto.on?'신호 기다리는 중':'-');
+    if(open) aCells.push([nowCell,open]);
+    return el('tr',{},el('td',{className:'seg'},b),td(n+'번','r'),td(n?fmt(done.filter(t=>pNet(t,t.exit)>0).length/n*100,1)+'%':'-','r'),td(n?usdtS(s):'-','r '+tone(s)),td(n?usdtS(s/n):'-','r '+tone(s)),
+      td(done.filter(t=>t.by===LIQ).length+'번','r'),nowCell);
+  })));
+  aTick();
+  const least=Math.min(...Object.keys(METHODS).map(m=>auto.trades.filter(t=>t.m===m&&t.exit!==null).length));
+  $('anote').textContent=begun?(least<30?'아직 기록이 적어서 승률은 운에 크게 흔들려. 방식마다 적어도 30번, 되도록 100번은 넘긴 뒤에 비교해 줘. ':'')+'승률이 높아도 누적 손익이 마이너스일 수 있으니 둘을 같이 봐. 방식 이름을 누르면 그 방식만 차트와 목록에 나와.':'';
+  const list=auto.trades.filter(t=>!aShow||t.m===aShow).sort((a,b)=>(b.closeAt||Infinity)-(a.closeAt||Infinity)||b.openAt-a.openAt).slice(0,60);
+  $('alog').replaceChildren(...list.map(t=>{
+    const open=t.exit===null, x=open?(price>0?pNet(t,price):null):pNet(t,t.exit);
+    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${METHODS[t.m].name} ${t.side>0?'롱':'숏'}`}),el('b',{className:'num '+tone(x||0),textContent:x===null?'-':usdtS(x)})),
+      el('p',{className:'preason',style:'margin:0',textContent:METHODS[t.m].why(t.side)}),
+      el('p',{className:'dim num',textContent:`진입 ${pWhen(t.openAt)}, ${fmt(t.entry,1)} / ${open?`들고 있는 중, 손절 ${fmt(t.stop,1)}, 목표 ${fmt(t.target,1)}`:`청산 ${pWhen(t.closeAt)}, ${fmt(t.exit,1)} (${t.by})`}`}));
+  }));
+}
+
+$('pfull').dataset.full='';
+$('pfull').onclick=()=>setFull(fullBox?null:$('pchartbox'));
+function pEnter(){
+  clearInterval(pTimer);
+  pDraw();aDraw();pStartChart();pTick();pTimer=setInterval(pTick,3000);
+}
+function pLeave(){clearInterval(pTimer);pTimer=null;pStopChart()}
+
 /* ---------- 백업, 테마 ---------- */
 $('export').onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));
@@ -1825,13 +2418,14 @@ $('file').onchange=async e=>{
   state=next;const ok=save();showStockChart(null);dropHist();setView(state.view);drawAll();if(ok)toast('백업을 불러왔어.');
 };
 function applyTheme(){document.documentElement.dataset.theme=state.theme;$('theme').textContent=state.theme==='dark'?'밝은 화면':'어두운 화면'}
-$('theme').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();applyTheme();showStockChart(null);dropHist();drawAssets();drawChart()};
+$('theme').onclick=()=>{state.theme=state.theme==='dark'?'light':'dark';save();applyTheme();showStockChart(null);dropHist();drawAssets();drawChart();if(view==='paper')pStartChart()};
 
 function drawAll(){applyTheme();drawChartControls();drawIndicators();drawChecks();fillCalc();drawJournal();drawChart()}
 if(innerWidth<700) $('indbox').open=false;
 $('cash').elements.date.value=$('money').elements.date.value=cf.elements.date.value=nowLocal().slice(0,10);
 state.budget=cleanBudget(state.budget);
-setView(view);
+applyTheme();
+setView(paper.last?'paper':view);
 drawAll();
 </script>
 </body>
