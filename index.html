@@ -117,6 +117,13 @@ dialog::backdrop{background:#0009}
 .preason{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 #plog,#alog{max-height:520px;overflow-y:auto}
 #autobox,#ideabox{grid-column:1/-1}
+.phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px}
+.plev{margin-left:8px;padding:2px 7px;border:1px solid;border-radius:6px;font-size:14px}
+.ppnl{font-size:18px}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;margin:10px 0 8px;font-size:14px}
+.pgrid span{display:block;color:var(--dim);font-size:12px}
+.pgrid b{overflow-wrap:anywhere}
+.pliq{color:var(--accent)}
 #ideabox{scroll-margin-top:10px}
 #pchartbox{position:relative}
 #idetail{position:absolute;left:12px;right:12px;bottom:12px;max-width:420px;z-index:6;background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:10px 12px}
@@ -2245,15 +2252,32 @@ function pEstimate(){
   $('pest').replaceChildren(...out);
 }
 const pWhen=ms=>new Date(ms-new Date(ms).getTimezoneOffset()*6e4).toISOString().slice(5,16).replace('T',' ');
+/* 포지션 한 칸. 수익률은 바이비트처럼 비용을 빼기 전 손익 ÷ 진입 증거금이다 */
+const pct=n=>(n>0?'+':'')+fmt(n,2)+'%';
+const pBase=()=>paper.trades.reduce((a,t)=>t.exit===null?a:a+pNet(t,t.exit),PAPER_START); // 들고 있는 것을 빼고 본 잔고
+function pBox(t){
+  const p=PRODUCTS[t.product], d=pDecimals(t.product), lev=t.lev||(LEV_TIERS[t.product]?null:p.maxLev), liq=pLiq(t), c=(a,b)=>el('div',{},el('span',{textContent:a}),b);
+  const val=x=>el('b',{textContent:x}), pnl=el('b',{className:'ppnl'}), now=val('-'), net=el('b',{}), size=val('-');
+  const node=el('div',{className:'num'},
+    el('div',{className:'phead'},el('div',{},el('b',{textContent:shortName(t.product)}),el('b',{className:'plev '+(t.side>0?'up':'down'),textContent:`${t.side>0?'롱':'숏'} ${lev?fmt(lev,0)+'배':'(배수 기록 없음)'}`})),pnl),
+    el('div',{className:'pgrid'},c('수량',val(`${fmt(t.qty,3)} ${p.unit}`)),c('진입가',val(fmt(t.entry,d))),c('현재가',now),c('강제 청산가',el('b',{className:'pliq',textContent:liq?'약 '+fmt(liq,d):'-'})),c('증거금',val(lev?usdt(pMargin(t)):'-')),c('포지션 크기',size)),
+    el('p',{className:'dim'},'지금 청산하면 비용 빼고 ',net));
+  return {node,show(price){
+    if(!(price>0)){now.textContent=pnl.textContent=net.textContent=size.textContent='-';return}
+    const g=pGross(t,price), n=pNet(t,price);
+    now.textContent=fmt(price,d);size.textContent=usdt(pValue(t,price));
+    pnl.textContent=usdtS(g)+(lev?` (${pct(g/pMargin(t)*100)})`:'');pnl.className='ppnl '+tone(g);
+    net.textContent=`${usdtS(n)}, 잔고의 ${pct(n/pBase()*100)}`;net.className=tone(n);
+  }};
+}
 function pDraw(){
   pControls();
   pLiveEls=new Map();
   $('popen').replaceChildren(...(pOpen().length?pOpen().map(t=>{
-    const pnl=el('b',{className:'num'}), now=el('span',{className:'num'}), button=el('button',{type:'button',textContent:'지금 가격에 청산',style:'width:100%;margin-top:8px',onclick:()=>pClose(t.id)});
-    pLiveEls.set(t.id,{t,pnl,now,button});
-    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${shortName(t.product)} ${t.side>0?'롱':'숏'} ${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}`}),pnl),
-      el('p',{className:'dim num'},`진입 ${fmt(t.entry,4)}, 지금 `,now),
-      el('p',{className:'dim num',textContent:`손절 ${t.stop?fmt(t.stop,4):'없음'}, 목표 ${t.target?fmt(t.target,4):'없음'}${t.lev?`, ${fmt(t.lev,0)}배${pLiq(t)?`, 강제 청산 약 ${fmt(pLiq(t),pDecimals(t.product))}`:''}`:''}`}),
+    const box=pBox(t), button=el('button',{type:'button',textContent:'지금 가격에 청산',style:'width:100%;margin-top:8px',onclick:()=>pClose(t.id)});
+    pLiveEls.set(t.id,{t,box,button});
+    return el('div',{className:'pcard'},box.node,
+      el('p',{className:'dim num',textContent:`손절 ${t.stop?fmt(t.stop,4):'없음'}, 목표 ${t.target?fmt(t.target,4):'없음'}`}),
       ...(t.reason?[el('p',{className:'preason',textContent:t.reason})]:[]),button);
   }):[el('p',{className:'dim',textContent:'들고 있는 모의 포지션이 없어.'})]));
   const done=paper.trades.filter(t=>t.exit!==null).sort((a,b)=>b.closeAt-a.closeAt), wins=done.filter(t=>pNet(t,t.exit)>0).length;
@@ -2272,11 +2296,8 @@ function pDraw(){
 function pLive(){
   const a=pAccount();
   $('pacct').replaceChildren(el('p',{className:'dim',textContent:'평가 잔고 (들고 있는 것의 손익 포함)'}),el('p',{className:'big num',textContent:a.known?usdt(a.equity):'-'}),
-    el('p',{className:'dim num'},`잔고 ${usdt(a.wallet)}, 처음보다 `,el('b',{className:a.known?tone(a.equity-PAPER_START):'',textContent:a.known?usdtS(a.equity-PAPER_START):'-'})));
-  for(const {t,pnl,now} of pLiveEls.values()){
-    const price=pPrices[t.product], x=price>0?pNet(t,price):null;
-    now.textContent=price>0?fmt(price,4):'-';pnl.textContent=x===null?'-':usdtS(x);pnl.className='num '+tone(x||0);
-  }
+    el('p',{className:'dim num'},`잔고 ${usdt(a.wallet)}, 처음보다 `,el('b',{className:a.known?tone(a.equity-PAPER_START):'',textContent:a.known?`${usdtS(a.equity-PAPER_START)} (${pct((a.equity/PAPER_START-1)*100)})`:'-'})));
+  for(const {t,box} of pLiveEls.values()) box.show(pPrices[t.product]);
   pEstimate();
 }
 
@@ -2637,7 +2658,8 @@ function iRefresh(){if(view==='paper'){iDraw();pMarks();pEstimate();iDetail()}}
 function iCard(c){
   const btn=(textContent,onclick,className='')=>el('button',{type:'button',textContent,onclick,className});
   const top=el('b',{className:'num'}), head=el('div',{className:'row head',style:'margin:0'},el('b',{},el('span',{className:'igrade '+c.grade,textContent:GRADES[c.grade]}),` ${sideName(c.side)} ${fmt(c.lo,1)} ~ ${fmt(c.hi,1)}`),top);
-  const body=[head];
+  const body=[head], pbox=c.state==='in'?pBox(c):null;
+  if(pbox) body.push(pbox.node);
   if(c.cond) body.push(el('p',{className:'preason',textContent:'조건: '+c.cond}));
   body.push(el('p',{className:'dim num',textContent:`${c.ok?`확인 ${fmt(c.ok,1)} ${c.side>0?'위':'아래'}에서 15분봉 마감, `:''}손절 ${fmt(c.stop,1)}, 목표 ${fmt(c.target,1)}`}));
   const hist=[c.n!==null?`${fmt(c.n,0)}번`:'',c.win!==null?`승률 ${fmt(c.win,1)}%`:'',c.even!==null?`본전 승률 ${fmt(c.even,1)}%`:''].filter(Boolean);
@@ -2649,7 +2671,7 @@ function iCard(c){
     body.push(el('p',{className:'dim num',textContent:`${c.touchedAt?`가격대에 닿음 ${pWhen(c.touchedAt)}. `:''}${pWhen(c.since+IDEA_WAIT)}까지 확정되지 않으면 지나감`}));
   }
   if(c.sigAt) body.push(el('p',{className:'dim num',textContent:`◆ 확정 ${pWhen(c.sigAt)}, 15분봉 마감 ${fmt(c.sigClose,1)}${c.skip?`. 모의 진입 안 함: ${c.skip}`:''}`}));
-  if(c.entry) body.push(el('p',{className:'dim num',textContent:`들어감 ${pWhen(c.openAt)}, ${fmt(c.entry,1)}, ${fmt(c.qty,3)} BTC, 강제 청산 약 ${fmt(pLiq(c),1)}`}));
+  if(c.entry) body.push(el('p',{className:'dim num',textContent:`들어감 ${pWhen(c.openAt)}, ${fmt(c.entry,1)}, ${fmt(c.qty,3)} BTC, ${fmt(c.lev,0)}배`}));
   if(c.state==='done') body.push(el('p',{className:'dim num',textContent:`${c.by} ${pWhen(c.closeAt)}, ${fmt(c.exit,1)}`}));
   if(c.state==='failed') body.push(el('p',{className:'dim num',textContent:`실패한 자리 ${pWhen(c.closeAt)} (${c.by})`}));
   if(c.state==='passed') body.push(el('p',{className:'dim num',textContent:`지나감 ${pWhen(c.closeAt)} (${c.by})`}));
@@ -2662,7 +2684,7 @@ function iCard(c){
     const hand=c.state==='sig'||!c.auto||!c.ok||c.grade==='rest', go=hand?btn('들어감',()=>iEnter(c.id),'primary'):null; // 자동이면 직접 누를 일이 없다
     body.push(el('div',{className:'row',style:'margin-top:8px'},...(go?[go]:[]),btn('지나감',()=>iPass(c.id)),...(c.state==='wait'?[btn('수정',()=>{iQueue=[];iOpen(c,c.id)},'quiet'),btn('지우기',()=>iRemove(c.id),'quiet')]:[])));
     iEls.push({c,top,go});
-  }else if(c.state==='in') iEls.push({c,top});
+  }else if(c.state==='in') iEls.push({c,top,pbox});
   else if(c.state==='done'){const x=pNet(c,c.exit);top.textContent=usdtS(x);top.className='num '+tone(x)}
   else top.textContent=c.state==='failed'?'실패한 자리':'지나감';
   return el('div',{className:'pcard'},...body);
@@ -2685,11 +2707,11 @@ function iDraw(){
 function iLive(){
   $('ifail').hidden=!iFail;
   const p=pPrices[IDEA_PRODUCT];
-  for(const {c,top,go} of iEls){
+  for(const {c,top,go,pbox} of iEls){
+    if(pbox){top.textContent='들고 있음';pbox.show(p);continue}
     if(go) go.disabled=iEntering;
     if(!(p>0)){top.textContent='-';continue}
-    if(c.state==='in'){const x=pNet(c,p);top.textContent=usdtS(x);top.className='num '+tone(x)}
-    else if(c.state==='sig') top.textContent='확정, 안 들어감';
+    if(c.state==='sig') top.textContent='확정, 안 들어감';
     else if(c.touchBar!==null) top.textContent='15분봉 마감 기다리는 중';
     else top.textContent=p>c.hi?`${fmt((p/c.hi-1)*100)}% 내려오면 닿음`:p<c.lo?`${fmt((c.lo/p-1)*100)}% 올라가면 닿음`:'지금 가격대 안';
   }
