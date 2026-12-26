@@ -174,6 +174,8 @@ body.fullon{overflow:hidden}
 </header>
 <p class="notice">지연 시세일 수 있음. 실제 진입·청산 가격은 증권사나 거래소 앱에서 확인.</p>
 
+<p class="notice" id="newver" hidden>새 버전이 올라왔어. <button type="button" id="newgo">새 화면으로 바꾸기</button></p>
+
 <nav class="views" id="views" aria-label="화면"></nav>
 
 <main id="tradeview">
@@ -252,8 +254,9 @@ body.fullon{overflow:hidden}
       <div class="qty" id="pacct"></div>
       <form id="porder" class="grid2">
         <div class="row seg wide" id="pside"></div>
+        <label class="f wide">한 번에 잃을 금액 (잔고의 %)<input name="risk" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
         <label class="f" id="plevwrap"><span id="plevlabel"></span><input name="lev" type="number" min="1" step="any" inputmode="decimal"></label>
-        <label class="f"><span id="pqtylabel"></span><input name="qty" type="number" min="0" step="any" inputmode="decimal" required></label>
+        <label class="f"><span id="pqtylabel"></span><input name="qty" type="number" min="0" step="any" inputmode="decimal"></label>
         <div><label class="f" for="pstop">손절가 (선택)</label><div class="pfill"><input id="pstop" name="stop" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="ppstop" aria-label="손절가 차트에서 찍기">찍기</button></div></div>
         <div><label class="f" for="ptarget">목표가 (선택)</label><div class="pfill"><input id="ptarget" name="target" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="pptarget" aria-label="목표가 차트에서 찍기">찍기</button></div></div>
         <label class="f wide">진입 이유<textarea name="reason" rows="2" maxlength="1000" placeholder="왜 지금 들어가는지"></textarea></label>
@@ -1893,7 +1896,7 @@ function pLiq(t){
   const v=t.entry*(1-t.side*(1/t.lev-tier[1]));
   return v>0?v:null;
 }
-const paperNew=()=>({version:1,last:false,product:'BTCUSDT',interval:'15',lev:50,trades:[]});
+const paperNew=()=>({version:1,last:false,product:'BTCUSDT',interval:'15',lev:50,risk:1,trades:[]});
 function cleanTrade(t){
   const pos=v=>finite(v)&&v>0;
   if(!t||!PAPER_PRODUCTS.includes(t.product)||![1,-1].includes(t.side)||![t.qty,t.entry,t.openAt,t.cursor].every(pos)||(t.exit!==null&&!(pos(t.exit)&&pos(t.closeAt)))) throw Error('기록이 잘못됨');
@@ -1907,6 +1910,7 @@ function cleanPaper(raw){
   if(PAPER_PRODUCTS.includes(raw.product)) out.product=raw.product;
   if(Object.hasOwn(INTERVALS,raw.interval)) out.interval=raw.interval;
   if(pos(raw.lev)&&raw.lev<=150) out.lev=raw.lev;
+  if(pos(raw.risk)&&raw.risk<=100) out.risk=raw.risk;
   out.trades=raw.trades.map(cleanTrade);
   return out;
 }
@@ -1918,7 +1922,7 @@ function loadPaper(){
     return paperNew();
   }
 }
-let paper=loadPaper(), pPrices={}, pChart=null, pTimer=null, pTicking=false, pBusy=false, pSide=1, pPickField='', pLiveEls=new Map();
+let paper=loadPaper(), pPrices={}, pChart=null, pTimer=null, pTicking=false, pBusy=false, pSide=1, pAutoQty=true, pPickField='', pLiveEls=new Map();
 const pf2=$('porder');
 function savePaper(){
   try{localStorage.setItem(PAPER_KEY,JSON.stringify(paper));return true}
@@ -2035,19 +2039,40 @@ function pRead(){
   const f=pf2.elements, n=k=>f[k].value===''?null:Number(f[k].value);
   return {product:paper.product,side:pSide,lev:LEV_TIERS[paper.product]?n('lev'):null,qty:n('qty'),stop:n('stop'),target:n('target'),reason:f.reason.value.trim()};
 }
+// 손절가에 닿았을 때 수수료까지 합쳐 잔고의 몇 %를 잃을지로 수량을 정한다
+function pFillQty(price){
+  if(!pAutoQty) return;
+  const o=pRead(), p=PRODUCTS[o.product], risk=Number(pf2.elements.risk.value);
+  let v='';
+  if(price>0&&risk>0&&risk<=100&&o.stop>0&&!pBadPrice(o,price)){
+    const per=(Math.abs(price-o.stop)+(price+o.stop)*PAPER_FEE)*p.mult, n=Math.floor(Math.max(0,pAccount().wallet)*risk/100/per/p.step+1e-9)*p.step;
+    v=n.toFixed((String(p.step).split('.')[1]||'').length);
+  }
+  if(pf2.elements.qty.value!==v) pf2.elements.qty.value=v;
+}
+function pBadPrice(o,price){
+  if(o.stop!==null&&!(o.stop>0&&(price-o.stop)*o.side>0)) return `${o.side>0?'롱은 손절가가 현재가보다 낮아야':'숏은 손절가가 현재가보다 높아야'} 해.`;
+  if(o.target!==null&&!(o.target>0&&(o.target-price)*o.side>0)) return `${o.side>0?'롱은 목표가가 현재가보다 높아야':'숏은 목표가가 현재가보다 낮아야'} 해.`;
+  return '';
+}
 function pCheck(o,price){
   const p=PRODUCTS[o.product], a=pAccount(), size=o.qty*price*p.mult;
+  const bad=pBadPrice(o,price), risk=Number(pf2.elements.risk.value);
+  if(bad) return bad;
+  if(pAutoQty&&!(risk>0&&risk<=100)) return '한 번에 잃을 금액은 0보다 크고 100 이하인 %로 넣어 줘.';
+  if(pAutoQty&&o.stop===null) return '손절가를 넣으면 수량이 저절로 계산돼. 손절 없이 하려면 수량을 직접 넣어 줘.';
+  if(pAutoQty&&!(o.qty>0)) return `잔고의 ${fmt(risk)}%로는 최소 수량 ${p.step} ${p.unit}도 못 들어가. 손절가를 더 가깝게 잡거나 %를 올려야 해.`;
   if(!(o.qty>0)) return '수량을 넣어 줘.';
   if(Math.abs(o.qty/p.step-Math.round(o.qty/p.step))>1e-6) return `수량은 ${p.step} ${p.unit} 단위로 넣어 줘.`;
   if(p.minNotional&&size<p.minNotional) return `포지션 크기가 ${p.minNotional} USDT보다 작아서 주문할 수 없어.`;
-  if(o.stop!==null&&!(o.stop>0&&(price-o.stop)*o.side>0)) return `${o.side>0?'롱은 손절가가 현재가보다 낮아야':'숏은 손절가가 현재가보다 높아야'} 해.`;
-  if(o.target!==null&&!(o.target>0&&(o.target-price)*o.side>0)) return `${o.side>0?'롱은 목표가가 현재가보다 높아야':'숏은 목표가가 현재가보다 낮아야'} 해.`;
   const tier=LEV_TIERS[o.product]&&levTier(o.product,size), lev=o.lev||p.maxLev;
   if(LEV_TIERS[o.product]){
     if(!(o.lev>=1&&o.lev<=p.maxLev)) return `레버리지는 1~${p.maxLev}배로 넣어 줘.`;
     if(!tier) return '포지션 크기가 너무 커. 수량을 줄여 줘.';
     if(o.lev>tier[2]) return `포지션 크기가 이 정도면 레버리지는 최대 ${tier[2]}배야.`;
   }
+  const liq=pLiq({...o,entry:price});
+  if(liq&&o.stop!==null&&(o.stop-liq)*o.side<=0) return `손절가 ${fmt(o.stop,4)}보다 강제 청산 가격(약 ${fmt(liq,pDecimals(o.product))})이 먼저 와서 진입을 막았어. 손절하기 전에 증거금을 모두 잃어. 레버리지를 낮추거나 손절가를 더 가깝게 잡아 줘.`;
   if(!a.known) return '들고 있는 포지션의 시세를 기다리는 중이야. 잠시 뒤에 다시 눌러 줘.';
   if(size/lev+size*PAPER_FEE>a.free) return `증거금 ${usdt(size/lev)}가 필요해서 가상 잔고로는 못 잡아. 수량을 줄여 줘.`;
   return '';
@@ -2061,14 +2086,21 @@ async function pRun(work){
 }
 pf2.onsubmit=e=>{
   e.preventDefault();
+  if(pBusy) return;
+  const first=pRead();
+  if(first.stop===null&&first.qty>0&&!confirm('손절가가 비어 있어. 손절 없이 들어가면 가격이 반대로 갈 때 증거금을 모두 잃을 수 있어.\n그래도 들어갈까?')) return;
   pRun(async()=>{
-    const o=pRead(), price=await pPrice(o.product), err=pCheck(o,price);
+    const price=await pPrice(first.product);
+    if(paper.product!==first.product) return; // 가격을 받는 사이에 상품을 바꾼 경우
+    pFillQty(price); // 방금 받은 가격으로 수량을 다시 맞춘다
+    const o=pRead(), err=pCheck(o,price);
+    if(o.stop===null&&first.stop!==null) return;
     if(err){toast(err);return}
     const now=Date.now();
     paper.trades.push({id:newId(),...o,entry:price,openAt:now,cursor:Math.floor(now/MIN1)*MIN1,exit:null,closeAt:null,by:''});
     const ok=savePaper();
     for(const k of ['qty','stop','target','reason']) pf2.elements[k].value='';
-    pPickField='';pDraw();
+    pPickField='';pAutoQty=true;pDraw();
     if(ok) toast(`모의 ${o.side>0?'롱':'숏'} 진입: ${fmt(price,4)}`);
   });
 };
@@ -2097,7 +2129,7 @@ function pControls(){
   seg($('psymbols'),PAPER_PRODUCTS.map(k=>[k,CHARTS[PRODUCTS[k].chart].name]),paper.product,k=>{
     if(k===paper.product) return;
     paper.product=k;savePaper();for(const n of ['qty','stop','target']) pf2.elements[n].value='';
-    pPickField='';pDraw();pStartChart();
+    pPickField='';pAutoQty=true;pDraw();pStartChart();
   });
   seg($('pintervals'),['1','5','15','60','240','D'].map(k=>[k,INTERVALS[k]]),paper.interval,k=>{paper.interval=k;savePaper();pControls();pStartChart()});
   seg($('pside'),[[1,'롱 (매수)'],[-1,'숏 (매도)']],pSide,k=>{pSide=k;pControls()});
@@ -2106,6 +2138,7 @@ function pControls(){
   const levBox=pf2.elements.lev;
   $('plevwrap').hidden=!LEV_TIERS[paper.product];levBox.max=p.maxLev;$('plevlabel').textContent=`레버리지 (최대 ${p.maxLev}배)`;
   if(document.activeElement!==levBox) levBox.value=Math.min(paper.lev,p.maxLev);
+  if(document.activeElement!==pf2.elements.risk) pf2.elements.risk.value=paper.risk;
   for(const [k,id] of [['stop','ppstop'],['target','pptarget']]) $(id).setAttribute('aria-pressed',pPickField===k);
   $('ppickhint').hidden=!pPickField;
   $('ppickhint').textContent=`차트를 누르면 ${pPickField==='stop'?'손절가':'목표가'}에 들어가.`;
@@ -2114,22 +2147,28 @@ function pControls(){
 for(const [k,id] of [['stop','ppstop'],['target','pptarget']]) $(id).onclick=()=>{pPickField=pPickField===k?'':k;pControls();if(pPickField)$('pchartbox').scrollIntoView({block:'nearest'})};
 pf2.oninput=e=>{
   if(e.target.name==='lev'){const v=Number(e.target.value);if(v>=1&&v<=PRODUCTS[paper.product].maxLev){paper.lev=v;savePaper()}}
+  if(e.target.name==='risk'){const v=Number(e.target.value);pAutoQty=true;if(v>0&&v<=100){paper.risk=v;savePaper()}}
+  if(e.target.name==='qty') pAutoQty=e.target.value===''; // 수량을 직접 넣으면 그대로 두고, 지우면 다시 자동
   pEstimate();pLines();
 };
+$('pest').onclick=e=>{if(e.target.id==='pautoqty'){pAutoQty=true;pEstimate()}};
 function pEstimate(){
-  const o=pRead(), price=pPrices[paper.product], p=PRODUCTS[paper.product], out=[];
+  if(document.activeElement!==pf2.elements.qty) pFillQty(pPrices[paper.product]);
+  const o=pRead(), price=pPrices[paper.product], out=[], err=price>0?pCheck(o,price):'';
   out.push(el('p',{},'현재가 ',el('b',{textContent:price>0?fmt(price,4):'-'})));
   if(price>0&&o.qty>0){
     const t={...o,entry:price}, a=pAccount(), size=pValue(t,price);
     out.push(el('p',{className:'dim',textContent:`포지션 크기 ${usdt(size)}${a.equity>0?` (평가 잔고의 ${fmt(size/a.equity,1)}배)`:''}, 진입 수수료 ${usdt(pFee(t,price))}`}));
     const liq=o.lev>=1?pLiq(t):null;
     if(o.lev>=1) out.push(el('p',{className:'dim',textContent:`필요한 증거금 ${usdt(pMargin(t))}${liq?`, 강제 청산 약 ${fmt(liq,pDecimals(o.product))}`:''}`}));
-    if(liq&&o.stop>0&&(o.stop-liq)*o.side<=0) out.push(el('p',{className:'warn',textContent:'손절가에 닿기 전에 강제 청산돼. 레버리지를 낮추거나 손절가를 더 가깝게 잡아.'}));
-    const parts=[['손절되면',o.stop],['목표에 닿으면',o.target]].filter(x=>x[1]>0);
-    if(parts.length) out.push(el('p',{className:'dim'},...parts.flatMap(([n,v],i)=>[i?', ':'',n+' ',el('b',{className:tone(pNet(t,v)),textContent:usdtS(pNet(t,v))})]),' (수수료 포함)'));
-    const err=pCheck(o,price);
-    if(err) out.push(el('p',{className:'warn',textContent:err}));
+    // 값이 잘못됐으면 예상 손익을 보여주지 않는다
+    const parts=err?[]:[['손절되면',o.stop],['목표에 닿으면',o.target]].filter(x=>x[1]>0);
+    if(parts.length) out.push(el('p',{className:'dim'},...parts.flatMap(([n,v],i)=>[i?', ':'',n+' ',el('b',{className:tone(pNet(t,v)),textContent:usdtS(pNet(t,v))}),...(n==='손절되면'&&a.wallet>0?[` (잔고의 ${fmt(-pNet(t,v)/a.wallet*100)}%)`]:[])]),', 수수료 포함'));
+    if(!err&&o.stop===null) out.push(el('p',{className:'warn',textContent:'손절가가 비어 있어. 반대로 가면 증거금을 모두 잃을 수 있어.'}));
   }
+  const touched=o.qty!==null||o.stop!==null||o.target!==null;
+  if(err) out.push(el('p',{className:touched?'warn':'dim',textContent:err}));
+  if(!pAutoQty) out.push(el('p',{className:'dim'},'수량을 직접 넣었어. ',el('button',{type:'button',className:'quiet',id:'pautoqty',textContent:'자동 계산으로 돌리기'})));
   $('pest').replaceChildren(...out);
 }
 const pWhen=ms=>new Date(ms-new Date(ms).getTimezoneOffset()*6e4).toISOString().slice(5,16).replace('T',' ');
@@ -2336,6 +2375,7 @@ $('aform').onsubmit=async e=>{
   if(!auto.trades.length){
     const lev=Number(f.lev.value);
     if(!(lev>=1&&lev<=150)){toast('레버리지는 1~150배로 넣어 줘.');return}
+    if(1/lev-LEV_TIERS.BTCUSDT[0][1]<=PLANS[f.plan.value].stop){toast('손절보다 강제 청산이 먼저 와서 시작하지 않았어. 레버리지를 낮추거나 손절을 더 가깝게 골라 줘.');return}
     Object.assign(auto,{lev,plan:f.plan.value,startAt:Date.now()});
   }else await aRun(); // 멈춰 둔 동안의 신호로는 들어가지 않게, 들고 있던 것만 먼저 따라잡는다
   auto.cursor=Math.max(auto.cursor,now);auto.on=true;
@@ -2424,6 +2464,29 @@ function drawAll(){applyTheme();drawChartControls();drawIndicators();drawChecks(
 if(innerWidth<700) $('indbox').open=false;
 $('cash').elements.date.value=$('money').elements.date.value=cf.elements.date.value=nowLocal().slice(0,10);
 state.budget=cleanBudget(state.budget);
+/* ---------- 새 버전 확인 ---------- */
+// 브라우저가 옛날 파일을 10분쯤 보관해서, 서버의 파일 날짜가 지금 화면보다 새것이면 다시 연다
+let typed=false, newStamp=0;
+addEventListener('input',()=>{typed=true},true);
+function openNew(){const u=new URL(location.href);u.searchParams.set('v',newStamp);location.replace(u)}
+$('newgo').onclick=openNew;
+async function checkVersion(canReload){
+  if(!location.protocol.startsWith('http')) return;
+  try{
+    const r=await fetch(location.pathname+'?t='+Date.now(),{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(8000)});
+    const there=Date.parse(r.headers.get('Last-Modified')), here=Date.parse(document.lastModified);
+    if(!r.ok||!(there>here+1000)) return;
+    newStamp=there;
+    const tried=new URL(location.href).searchParams.get('v')===String(there); // 이미 바꿔 봤으면 되풀이하지 않는다
+    if(canReload&&!tried&&!typed&&canSave&&!pBusy&&!document.querySelector('dialog[open]')) openNew();
+    else $('newver').hidden=false;
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion(true)});
+addEventListener('pageshow',e=>{if(e.persisted)checkVersion(true)});
+setInterval(()=>{if(!document.hidden)checkVersion(false)},6e5);
+checkVersion(true);
+
 applyTheme();
 setView(paper.last?'paper':view);
 drawAll();
