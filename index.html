@@ -2818,7 +2818,7 @@ function loadAuto(){
     return autoNew();
   }
 }
-let auto=loadAuto(), aShow='', aBusy=false, aFail=false, aCells=[];
+let auto=loadAuto(), aShow='', aBusy=false, aFail=false, aCells=[], aRows=[];
 function saveAuto(){
   try{localStorage.setItem(AUTO_KEY,JSON.stringify(auto));return true}
   catch(e){toast('자동 연습을 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
@@ -2917,7 +2917,11 @@ function aHint(){
   $('ahint').replaceChildren(...out);
 }
 // 시세가 올 때는 들고 있는 것의 손익만 바꾼다
-function aTick(){const p=pPrices.BTCUSDT;for(const [c,t] of aCells)c.textContent=(t.side>0?'롱 ':'숏 ')+(p>0?usdtS(pNet(t,p)):'')}
+function aTick(){
+  const p=pPrices.BTCUSDT;
+  for(const [c,t] of aCells)c.textContent=(t.side>0?'롱 ':'숏 ')+(p>0?usdtS(pNet(t,p)):'');
+  for(const [b,t] of aRows){const x=p>0?pNet(t,p):null;b.textContent=x===null?'-':usdtS(x);b.className='num '+tone(x||0)}
+}
 function aDraw(){
   const f=$('aform').elements, begun=auto.trades.length>0||auto.on;
   if(begun||document.activeElement!==f.lev) f.lev.value=begun?auto.lev:f.lev.value||auto.lev;
@@ -2928,7 +2932,7 @@ function aDraw(){
   $('astate').textContent=auto.on?`켜져 있어. ${pWhen(auto.startAt)}부터`:begun?'멈춰 있어':'';
   aHint();
   aCells=[];
-  const price=pPrices.BTCUSDT, sum=l=>l.reduce((s,t)=>s+pNet(t,t.exit),0);
+  const sum=l=>l.reduce((s,t)=>s+pNet(t,t.exit),0);
   $('atable').replaceChildren(table([['방식'],['끝난 매매','r'],['승률','r'],['누적 손익','r'],['한 번 평균','r'],['강제 청산','r'],['지금']],Object.entries(METHODS).map(([m,x])=>{
     const all=auto.trades.filter(t=>t.m===m), done=all.filter(t=>t.exit!==null), open=all.find(t=>t.exit===null), s=sum(done), n=done.length;
     const b=el('button',{type:'button',textContent:x.name,onclick(){aShow=aShow===m?'':m;if(aShow&&paper.product!=='BTCUSDT')toast('비트코인 차트를 누르면 이 방식의 진입과 청산이 보여.');aDraw();pMarks()}});
@@ -2938,16 +2942,18 @@ function aDraw(){
     return el('tr',{},el('td',{className:'seg'},b),td(n+'번','r'),td(n?fmt(done.filter(t=>pNet(t,t.exit)>0).length/n*100,1)+'%':'-','r'),td(n?usdtS(s):'-','r '+tone(s)),td(n?usdtS(s/n):'-','r '+tone(s)),
       td(done.filter(t=>t.by===LIQ).length+'번','r'),nowCell);
   })));
-  aTick();
   const least=Math.min(...Object.keys(METHODS).map(m=>auto.trades.filter(t=>t.m===m&&t.exit!==null).length));
   $('anote').textContent=begun?(least<30?'아직 기록이 적어서 승률은 운에 크게 흔들려. 방식마다 적어도 30번, 되도록 100번은 넘긴 뒤에 비교해 줘. ':'')+'승률이 높아도 누적 손익이 마이너스일 수 있으니 둘을 같이 봐. 방식 이름을 누르면 그 방식만 차트와 목록에 나와.':'';
   const list=auto.trades.filter(t=>!aShow||t.m===aShow).sort((a,b)=>(b.closeAt||Infinity)-(a.closeAt||Infinity)||b.openAt-a.openAt).slice(0,60);
+  aRows=[];
   $('alog').replaceChildren(...list.map(t=>{
-    const open=t.exit===null, x=open?(price>0?pNet(t,price):null):pNet(t,t.exit);
-    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${METHODS[t.m].name} ${t.side>0?'롱':'숏'}`}),el('b',{className:'num '+tone(x||0),textContent:x===null?'-':usdtS(x)})),
+    const open=t.exit===null, x=open?null:pNet(t,t.exit), pnl=el('b',{className:'num '+tone(x||0),textContent:open?'-':usdtS(x)});
+    if(open) aRows.push([pnl,t]);
+    return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${METHODS[t.m].name} ${t.side>0?'롱':'숏'}`}),pnl),
       el('p',{className:'preason',style:'margin:0',textContent:METHODS[t.m].why(t.side)}),
       el('p',{className:'dim num',textContent:`진입 ${pWhen(t.openAt)}, ${fmt(t.entry,1)} / ${open?`들고 있는 중, 손절 ${fmt(t.stop,1)}, 목표 ${fmt(t.target,1)}`:`청산 ${pWhen(t.closeAt)}, ${fmt(t.exit,1)} (${t.by})`}`}));
   }));
+  aTick();
 }
 
 /* ---------- 모의 기록 옮기기와 결과 복사 ---------- */
