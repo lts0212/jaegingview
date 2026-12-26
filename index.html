@@ -266,7 +266,7 @@ body.fullon{overflow:hidden}
     </section>
     <section aria-labelledby="poh"><div class="row head"><h2 id="poh">들고 있는 포지션</h2></div><div id="popen"></div></section>
     <section aria-labelledby="plh"><div class="row head"><h2 id="plh">진입·청산 기록</h2><span class="dim" id="pcount"></span></div><div id="plog"></div>
-      <p class="dim" style="margin-top:10px">연습용이라 실제 매매일지, 자산관리와 따로 저장돼. 수수료는 진입과 청산에 0.055%씩이고, 펀딩비와 체결 밀림은 빠져 있어. 강제 청산 가격은 바이비트 유지 증거금 비율로 계산한 대략의 값이야. 나스닥은 레버리지 칸이 없고 평가 잔고가 0이 되면 청산돼.</p>
+      <p class="dim" style="margin-top:10px">연습용이라 실제 매매일지, 자산관리와 따로 저장돼. 비용은 진입과 청산을 합쳐 0.15%로 계산하고, 펀딩비는 빠져 있어. 2026년 12월 26일에 비용을 바꾸기 전 기록은 그때 기준인 0.11% 그대로야. 강제 청산 가격은 바이비트 유지 증거금 비율로 계산한 대략의 값이야. 나스닥은 레버리지 칸이 없고 평가 잔고가 0이 되면 청산돼.</p>
       <button type="button" class="quiet" id="preset">모의 매매 처음부터 다시</button></section>
   </div>
   <section id="autobox" aria-labelledby="ah">
@@ -1883,7 +1883,8 @@ $('bfile').onchange=async e=>{
 
 /* ---------- 모의 매매 ---------- */
 // 실제 기록(state)과 섞이지 않게 저장 위치부터 따로 쓴다. 여기서는 state를 읽기만 하고 바꾸지 않는다
-const PAPER_KEY='trading-note-paper-v1', PAPER_START=1000, PAPER_FEE=.00055, MIN1=6e4, MIN15=9e5;
+const PAPER_KEY='trading-note-paper-v1', PAPER_START=1000, PAPER_COST=.00075, OLD_COST=.00055, MIN1=6e4, MIN15=9e5;
+// PAPER_COST: 편도 비용(왕복 0.15%). OLD_COST: 2026-12-26에 비용을 바꾸기 전 기록(왕복 0.11%)
 const PAPER_PRODUCTS=Object.keys(PRODUCTS).filter(k=>!PRODUCTS[k].old);
 /* [포지션 크기 한도, 유지 증거금 비율, 최대 레버리지]
    2026-12-26 확인: https://api.bybit.com/v5/market/risk-limit?category=linear&symbol=BTCUSDT (SOXLUSDT도 같은 주소) */
@@ -1896,11 +1897,12 @@ function pLiq(t){
   const v=t.entry*(1-t.side*(1/t.lev-tier[1]));
   return v>0?v:null;
 }
+const STOP_ROOM=.8; // 손절은 강제 청산까지 거리의 80% 안쪽이어야 한다
 const paperNew=()=>({version:1,last:false,product:'BTCUSDT',interval:'15',lev:50,risk:1,trades:[]});
 function cleanTrade(t){
   const pos=v=>finite(v)&&v>0;
   if(!t||!PAPER_PRODUCTS.includes(t.product)||![1,-1].includes(t.side)||![t.qty,t.entry,t.openAt,t.cursor].every(pos)||(t.exit!==null&&!(pos(t.exit)&&pos(t.closeAt)))) throw Error('기록이 잘못됨');
-  return {id:String(t.id),product:t.product,side:t.side,qty:t.qty,entry:t.entry,openAt:t.openAt,cursor:t.cursor,stop:pos(t.stop)?t.stop:null,target:pos(t.target)?t.target:null,lev:pos(t.lev)?t.lev:null,
+  return {id:String(t.id),product:t.product,side:t.side,qty:t.qty,entry:t.entry,openAt:t.openAt,cursor:t.cursor,stop:pos(t.stop)?t.stop:null,target:pos(t.target)?t.target:null,lev:pos(t.lev)?t.lev:null,cost:pos(t.cost)&&t.cost<.01?t.cost:OLD_COST,
     reason:String(t.reason||'').slice(0,1000),exit:t.exit,closeAt:t.exit===null?null:t.closeAt,by:String(t.by||'').slice(0,20)};
 }
 function cleanPaper(raw){
@@ -1935,7 +1937,7 @@ const usdt=n=>(n<0?'-':'')+Math.abs(n).toLocaleString('en-US',{minimumFractionDi
 const usdtS=n=>(n>0?'+':'')+usdt(n);
 const pDecimals=k=>(String(PRODUCTS[k].tick).split('.')[1]||'').length;
 const pValue=(t,price)=>price*t.qty*PRODUCTS[t.product].mult;
-const pFee=(t,price)=>pValue(t,price)*PAPER_FEE;
+const pFee=(t,price)=>pValue(t,price)*t.cost;
 const pGross=(t,price)=>(price-t.entry)*t.side*t.qty*PRODUCTS[t.product].mult;
 const pMargin=t=>pValue(t,t.entry)/(t.lev||PRODUCTS[t.product].maxLev);
 // 강제 청산되면 그 포지션에 넣은 증거금을 모두 잃는다
@@ -2037,15 +2039,15 @@ function pStale(bad){$('pstale').hidden=!bad}
 /* 진입, 청산 */
 function pRead(){
   const f=pf2.elements, n=k=>f[k].value===''?null:Number(f[k].value);
-  return {product:paper.product,side:pSide,lev:LEV_TIERS[paper.product]?n('lev'):null,qty:n('qty'),stop:n('stop'),target:n('target'),reason:f.reason.value.trim()};
+  return {product:paper.product,side:pSide,lev:LEV_TIERS[paper.product]?n('lev'):null,cost:PAPER_COST,qty:n('qty'),stop:n('stop'),target:n('target'),reason:f.reason.value.trim()};
 }
-// 손절가에 닿았을 때 수수료까지 합쳐 잔고의 몇 %를 잃을지로 수량을 정한다
+// 손절가에 닿았을 때 왕복 비용까지 합쳐 잔고의 몇 %를 잃을지로 수량을 정한다
 function pFillQty(price){
   if(!pAutoQty) return;
   const o=pRead(), p=PRODUCTS[o.product], risk=Number(pf2.elements.risk.value);
   let v='';
   if(price>0&&risk>0&&risk<=100&&o.stop>0&&!pBadPrice(o,price)){
-    const per=(Math.abs(price-o.stop)+(price+o.stop)*PAPER_FEE)*p.mult, n=Math.floor(Math.max(0,pAccount().wallet)*risk/100/per/p.step+1e-9)*p.step;
+    const per=(Math.abs(price-o.stop)+(price+o.stop)*PAPER_COST)*p.mult, n=Math.floor(Math.max(0,pAccount().wallet)*risk/100/per/p.step+1e-9)*p.step;
     v=n.toFixed((String(p.step).split('.')[1]||'').length);
   }
   if(pf2.elements.qty.value!==v) pf2.elements.qty.value=v;
@@ -2054,6 +2056,11 @@ function pBadPrice(o,price){
   if(o.stop!==null&&!(o.stop>0&&(price-o.stop)*o.side>0)) return `${o.side>0?'롱은 손절가가 현재가보다 낮아야':'숏은 손절가가 현재가보다 높아야'} 해.`;
   if(o.target!==null&&!(o.target>0&&(o.target-price)*o.side>0)) return `${o.side>0?'롱은 목표가가 현재가보다 높아야':'숏은 목표가가 현재가보다 낮아야'} 해.`;
   return '';
+}
+// 오늘 청산한 것 중 손절(강제 청산 포함)이 두 번 이어졌는지. 한 번 이어지면 그날은 계속 알린다
+function pStreak(){
+  const day=new Date().toDateString(), lost=t=>t.by==='손절'||t.by===LIQ;
+  return paper.trades.filter(t=>t.exit!==null&&new Date(t.closeAt).toDateString()===day).sort((a,b)=>a.closeAt-b.closeAt).some((t,i,l)=>i>0&&lost(t)&&lost(l[i-1]));
 }
 function pCheck(o,price){
   const p=PRODUCTS[o.product], a=pAccount(), size=o.qty*price*p.mult;
@@ -2072,9 +2079,12 @@ function pCheck(o,price){
     if(o.lev>tier[2]) return `포지션 크기가 이 정도면 레버리지는 최대 ${tier[2]}배야.`;
   }
   const liq=pLiq({...o,entry:price});
-  if(liq&&o.stop!==null&&(o.stop-liq)*o.side<=0) return `손절가 ${fmt(o.stop,4)}보다 강제 청산 가격(약 ${fmt(liq,pDecimals(o.product))})이 먼저 와서 진입을 막았어. 손절하기 전에 증거금을 모두 잃어. 레버리지를 낮추거나 손절가를 더 가깝게 잡아 줘.`;
+  if(liq&&o.stop!==null){
+    const used=Math.abs(price-o.stop)/Math.abs(price-liq), d=pDecimals(o.product), edge=price+(liq-price)*STOP_ROOM;
+    if(used>STOP_ROOM+1e-9) return `손절이 너무 멀어서 진입을 막았어. 강제 청산은 약 ${fmt(liq,d)}인데, 손절가 ${fmt(o.stop,4)}는 거기까지 거리의 ${fmt(used*100,0)}%야. ${used>=1?'손절하기 전에 증거금을 모두 잃어':'80%를 넘으면 급하게 움직일 때 손절 전에 강제 청산될 수 있어'}. 손절가를 약 ${fmt(edge,d)}보다 ${o.side>0?'위로':'아래로'} 잡거나 레버리지를 낮춰 줘.`;
+  }
   if(!a.known) return '들고 있는 포지션의 시세를 기다리는 중이야. 잠시 뒤에 다시 눌러 줘.';
-  if(size/lev+size*PAPER_FEE>a.free) return `증거금 ${usdt(size/lev)}가 필요해서 가상 잔고로는 못 잡아. 수량을 줄여 줘.`;
+  if(size/lev+size*PAPER_COST>a.free) return `증거금 ${usdt(size/lev)}가 필요해서 가상 잔고로는 못 잡아. 수량을 줄여 줘.`;
   return '';
 }
 async function pRun(work){
@@ -2088,7 +2098,12 @@ pf2.onsubmit=e=>{
   e.preventDefault();
   if(pBusy) return;
   const first=pRead();
-  if(first.stop===null&&first.qty>0&&!confirm('손절가가 비어 있어. 손절 없이 들어가면 가격이 반대로 갈 때 증거금을 모두 잃을 수 있어.\n그래도 들어갈까?')) return;
+  const seen=pPrices[first.product], streak=pStreak(), ask=[];
+  if(first.qty>0&&!(seen>0&&pCheck(first,seen))){ // 어차피 못 들어가는 값이면 묻지 않고 이유만 알린다
+    if(streak) ask.push('오늘 연속으로 2번 손절했어. 오늘은 쉬는 게 나을 수 있어.');
+    if(first.stop===null) ask.push('손절가가 비어 있어. 손절 없이 들어가면 가격이 반대로 갈 때 증거금을 모두 잃을 수 있어.');
+    if(ask.length&&!confirm(ask.join('\n\n')+'\n\n그래도 들어갈까?')) return;
+  }
   pRun(async()=>{
     const price=await pPrice(first.product);
     if(paper.product!==first.product) return; // 가격을 받는 사이에 상품을 바꾼 경우
@@ -2096,6 +2111,7 @@ pf2.onsubmit=e=>{
     const o=pRead(), err=pCheck(o,price);
     if(o.stop===null&&first.stop!==null) return;
     if(err){toast(err);return}
+    if(pStreak()&&!(streak&&ask.length)){pDraw();toast('오늘 연속으로 2번 손절했어. 그래도 들어가려면 진입을 다시 눌러 줘.');return} // 묻지 못하고 지나온 경우
     const now=Date.now();
     paper.trades.push({id:newId(),...o,entry:price,openAt:now,cursor:Math.floor(now/MIN1)*MIN1,exit:null,closeAt:null,by:''});
     const ok=savePaper();
@@ -2155,15 +2171,16 @@ $('pest').onclick=e=>{if(e.target.id==='pautoqty'){pAutoQty=true;pEstimate()}};
 function pEstimate(){
   if(document.activeElement!==pf2.elements.qty) pFillQty(pPrices[paper.product]);
   const o=pRead(), price=pPrices[paper.product], out=[], err=price>0?pCheck(o,price):'';
+  if(pStreak()) out.push(el('p',{className:'warn',textContent:'오늘 연속으로 2번 손절했어. 진입하기 전에 한 번 더 물어볼게.'}));
   out.push(el('p',{},'현재가 ',el('b',{textContent:price>0?fmt(price,4):'-'})));
   if(price>0&&o.qty>0){
     const t={...o,entry:price}, a=pAccount(), size=pValue(t,price);
-    out.push(el('p',{className:'dim',textContent:`포지션 크기 ${usdt(size)}${a.equity>0?` (평가 잔고의 ${fmt(size/a.equity,1)}배)`:''}, 진입 수수료 ${usdt(pFee(t,price))}`}));
+    out.push(el('p',{className:'dim',textContent:`포지션 크기 ${usdt(size)}${a.equity>0?` (평가 잔고의 ${fmt(size/a.equity,1)}배)`:''}, 진입 비용 ${usdt(pFee(t,price))}`}));
     const liq=o.lev>=1?pLiq(t):null;
     if(o.lev>=1) out.push(el('p',{className:'dim',textContent:`필요한 증거금 ${usdt(pMargin(t))}${liq?`, 강제 청산 약 ${fmt(liq,pDecimals(o.product))}`:''}`}));
     // 값이 잘못됐으면 예상 손익을 보여주지 않는다
     const parts=err?[]:[['손절되면',o.stop],['목표에 닿으면',o.target]].filter(x=>x[1]>0);
-    if(parts.length) out.push(el('p',{className:'dim'},...parts.flatMap(([n,v],i)=>[i?', ':'',n+' ',el('b',{className:tone(pNet(t,v)),textContent:usdtS(pNet(t,v))}),...(n==='손절되면'&&a.wallet>0?[` (잔고의 ${fmt(-pNet(t,v)/a.wallet*100)}%)`]:[])]),', 수수료 포함'));
+    if(parts.length) out.push(el('p',{className:'dim'},...parts.flatMap(([n,v],i)=>[i?', ':'',n+' ',el('b',{className:tone(pNet(t,v)),textContent:usdtS(pNet(t,v))}),...(n==='손절되면'&&a.wallet>0?[` (잔고의 ${fmt(-pNet(t,v)/a.wallet*100)}%)`]:[])]),', 왕복 비용 0.15% 포함'));
     if(!err&&o.stop===null) out.push(el('p',{className:'warn',textContent:'손절가가 비어 있어. 반대로 가면 증거금을 모두 잃을 수 있어.'}));
   }
   const touched=o.qty!==null||o.stop!==null||o.target!==null;
@@ -2190,7 +2207,7 @@ function pDraw(){
     return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${shortName(t.product)} ${t.side>0?'롱':'숏'} ${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}`}),el('b',{className:'num '+tone(x),textContent:usdtS(x)})),
       el('p',{className:'dim num',textContent:`진입 ${pWhen(t.openAt)}, ${fmt(t.entry,4)}`}),
       el('p',{className:'dim num',textContent:`청산 ${pWhen(t.closeAt)}, ${fmt(t.exit,4)} (${t.by})`}),
-      el('p',{className:'dim num',textContent:`${t.lev?`${fmt(t.lev,0)}배, `:''}${t.by===LIQ?`증거금 ${usdt(pMargin(t))}를 모두 잃음`:`수수료 ${usdt(pFee(t,t.entry)+pFee(t,t.exit))}`}`}),
+      el('p',{className:'dim num',textContent:`${t.lev?`${fmt(t.lev,0)}배, `:''}${t.by===LIQ?`증거금 ${usdt(pMargin(t))}를 모두 잃음`:`비용 ${usdt(pFee(t,t.entry)+pFee(t,t.exit))}`}`}),
       ...(t.reason?[el('p',{className:'preason',textContent:t.reason})]:[]));
   }):[el('p',{className:'dim',textContent:'청산하면 여기에 진입과 청산이 남아.'})]));
   pButtons();pLive();pMarks();
@@ -2340,7 +2357,7 @@ function aStep(a,ks,now){
       if(!s) continue;
       const entry=ks[i+1]?ks[i+1].o:k.c, step=PRODUCTS.BTCUSDT.step, tick=PRODUCTS.BTCUSDT.tick, near=v=>Number((Math.round(v/tick)*tick).toFixed(1));
       a.trades.push({m,id:newId(),product:'BTCUSDT',side:s,qty:Number((Math.floor(AUTO_MARGIN*a.lev/entry/step+1e-9)*step).toFixed(3)),entry,openAt:k.t+MIN5,cursor:k.t+MIN5,
-        stop:near(entry*(1-s*plan.stop)),target:near(entry*(1+s*plan.target)),lev:a.lev,reason:'',exit:null,closeAt:null,by:''});
+        stop:near(entry*(1-s*plan.stop)),target:near(entry*(1+s*plan.target)),lev:a.lev,cost:PAPER_COST,reason:'',exit:null,closeAt:null,by:''});
     }
     a.cursor=k.t+MIN5;changed=true;
   }
@@ -2375,7 +2392,7 @@ $('aform').onsubmit=async e=>{
   if(!auto.trades.length){
     const lev=Number(f.lev.value);
     if(!(lev>=1&&lev<=150)){toast('레버리지는 1~150배로 넣어 줘.');return}
-    if(1/lev-LEV_TIERS.BTCUSDT[0][1]<=PLANS[f.plan.value].stop){toast('손절보다 강제 청산이 먼저 와서 시작하지 않았어. 레버리지를 낮추거나 손절을 더 가깝게 골라 줘.');return}
+    if((1/lev-LEV_TIERS.BTCUSDT[0][1])*STOP_ROOM<PLANS[f.plan.value].stop){toast('손절이 강제 청산 거리의 80%보다 멀어서 시작하지 않았어. 레버리지를 낮추거나 손절을 더 가깝게 골라 줘.');return}
     Object.assign(auto,{lev,plan:f.plan.value,startAt:Date.now()});
   }else await aRun(); // 멈춰 둔 동안의 신호로는 들어가지 않게, 들고 있던 것만 먼저 따라잡는다
   auto.cursor=Math.max(auto.cursor,now);auto.on=true;
@@ -2390,10 +2407,10 @@ $('areset').onclick=()=>{
 function aHint(){
   const f=$('aform').elements, lev=Number(f.lev.value), plan=PLANS[f.plan.value], out=[];
   if(lev>=1&&lev<=150){
-    const room=1/lev-LEV_TIERS.BTCUSDT[0][1], loss=Math.min(1,(plan.stop+2*PAPER_FEE)*lev);
+    const room=1/lev-LEV_TIERS.BTCUSDT[0][1], loss=Math.min(1,(plan.stop+2*PAPER_COST)*lev);
     out.push(el('p',{className:'dim',textContent:`한 번에 증거금 ${AUTO_MARGIN} USDT, 포지션 크기 ${fmt(AUTO_MARGIN*lev,0)} USDT. ${plan.hours}시간 안에 안 끝나면 그때 가격에 청산해.`}));
-    out.push(el('p',{className:room<=plan.stop?'warn':'dim',textContent:room<=plan.stop?`${fmt(lev,0)}배는 손절보다 강제 청산이 먼저 와. 약 ${fmt(room*100)}% 반대로 가면 증거금이 다 사라져.`
-      :`손절되면 수수료까지 증거금의 약 ${fmt(loss*100,0)}%를 잃고, 강제 청산은 약 ${fmt(room*100)}% 반대로 갔을 때야.`}));
+    out.push(el('p',{className:room*STOP_ROOM<plan.stop?'warn':'dim',textContent:room*STOP_ROOM<plan.stop?`${fmt(lev,0)}배는 약 ${fmt(room*100)}%만 반대로 가도 강제 청산돼. 손절 ${fmt(plan.stop*100)}%가 그 거리의 80%보다 멀어서 시작할 수 없어.`
+      :`손절되면 비용까지 증거금의 약 ${fmt(loss*100,0)}%를 잃고, 강제 청산은 약 ${fmt(room*100)}% 반대로 갔을 때야.`}));
   }
   $('ahint').replaceChildren(...out);
 }
