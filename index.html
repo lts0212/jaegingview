@@ -116,7 +116,7 @@ dialog::backdrop{background:#0009}
 .pcard:first-child{border-top:0;padding-top:0}
 .preason{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 #plog,#alog{max-height:520px;overflow-y:auto}
-#autobox,#ideabox{grid-column:1/-1}
+#autobox,#ideabox,#movebox{grid-column:1/-1}
 .phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px}
 .plev{margin-left:8px;padding:2px 7px;border:1px solid;border-radius:6px;font-size:14px}
 .ppnl{font-size:18px}
@@ -337,6 +337,12 @@ body.fullon{overflow:hidden}
     <p class="dim" id="anote" style="margin-top:8px"></p>
     <div id="alog" style="margin-top:12px"></div>
     <p class="dim" style="margin-top:10px">연습 결과가 좋아도 실제 매매에서 번다는 뜻은 아니야. 이 창을 닫아도 다음에 모의 매매 탭을 열면 밀린 신호를 지난 시세로 채워.</p>
+  </section>
+  <section id="movebox" aria-labelledby="mh">
+    <div class="row head"><h2 id="mh">다른 기기로 옮기기</h2></div>
+    <div class="row"><button type="button" id="mout">모의 기록 내보내기</button><button type="button" id="min">모의 기록 가져오기</button><input id="mfile" type="file" hidden><button type="button" id="mcopy">결과 복사</button><button type="button" class="quiet" id="mundo" hidden>가져오기 전으로 되돌리기</button></div>
+    <textarea id="mtext" rows="8" readonly hidden aria-label="모의 매매 결과" style="margin-top:8px"></textarea>
+    <p class="dim" style="margin-top:10px">모의 매매, 자동 연습, 자리 후보만 옮겨. 실제 매매일지와 자산 기록은 안 들어가. 한 번 옮기면 자동 연습과 자리 후보는 두 기기에서 같은 시세로 계산돼. 직접 진입하거나 후보를 고친 건 다시 옮겨야 다른 기기에 나와.</p>
   </section>
 </main>
 
@@ -2385,14 +2391,16 @@ function cleanIdea(c){
     touchBar:opt(c.touchBar),touchedAt:opt(c.touchedAt),
     lev:IDEA_LEV,cost:pos(c.cost)&&c.cost<.01?c.cost:PAPER_COST,entry:opt(c.entry),qty:opt(c.qty),openAt:opt(c.openAt),exit:opt(c.exit),closeAt:opt(c.closeAt),by:text(c.by,40)};
 }
+function cleanIdeas(raw){
+  if(!raw||raw.version!==1||!Array.isArray(raw.list)) throw Error('형식이 다름');
+  return {version:1,list:raw.list.map(cleanIdea)};
+}
 function loadIdeas(){
   let saved=null;
   try{
     saved=localStorage.getItem(IDEA_KEY)||localStorage.getItem(IDEA_OLD);
     if(!saved) return {version:1,list:[]};
-    const raw=JSON.parse(saved);
-    if(!raw||raw.version!==1||!Array.isArray(raw.list)) throw Error('형식이 다름');
-    return {version:1,list:raw.list.map(cleanIdea)};
+    return cleanIdeas(JSON.parse(saved));
   }catch(e){
     if(saved) try{localStorage.setItem(IDEA_KEY+'-broken-'+Date.now(),saved)}catch(x){}
     return {version:1,list:[]};
@@ -2790,18 +2798,21 @@ const METHODS={
 };
 const PLANS={a:{stop:.003,target:.006,hours:2},b:{stop:.006,target:.012,hours:4},c:{stop:.01,target:.02,hours:12}};
 const autoNew=()=>({version:1,on:false,startAt:null,cursor:0,lev:50,plan:'c',trades:[]});
+function cleanAuto(raw){
+  const out=autoNew();
+  if(!raw||raw.version!==1||!Array.isArray(raw.trades)||!finite(raw.cursor)) throw Error('형식이 다름');
+  out.trades=raw.trades.map(t=>{if(!t||!Object.hasOwn(METHODS,t.m))throw Error('방식');return {...cleanTrade(t),m:t.m}});
+  out.startAt=finite(raw.startAt)?raw.startAt:null;out.cursor=raw.cursor;out.on=raw.on===true&&out.startAt!==null;
+  if(finite(raw.lev)&&raw.lev>=1&&raw.lev<=150) out.lev=raw.lev;
+  if(Object.hasOwn(PLANS,raw.plan)) out.plan=raw.plan;
+  return out;
+}
 function loadAuto(){
   let saved=null;
   try{
     saved=localStorage.getItem(AUTO_KEY);
     if(!saved) return autoNew();
-    const raw=JSON.parse(saved), out=autoNew();
-    if(!raw||raw.version!==1||!Array.isArray(raw.trades)||!finite(raw.cursor)) throw Error('형식이 다름');
-    out.trades=raw.trades.map(t=>{if(!t||!Object.hasOwn(METHODS,t.m))throw Error('방식');return {...cleanTrade(t),m:t.m}});
-    out.startAt=finite(raw.startAt)?raw.startAt:null;out.cursor=raw.cursor;out.on=raw.on===true&&out.startAt!==null;
-    if(finite(raw.lev)&&raw.lev>=1&&raw.lev<=150) out.lev=raw.lev;
-    if(Object.hasOwn(PLANS,raw.plan)) out.plan=raw.plan;
-    return out;
+    return cleanAuto(JSON.parse(saved));
   }catch(e){
     if(saved) try{localStorage.setItem(AUTO_KEY+'-broken-'+Date.now(),saved)}catch(x){}
     return autoNew();
@@ -2939,6 +2950,102 @@ function aDraw(){
   }));
 }
 
+/* ---------- 모의 기록 옮기기와 결과 복사 ---------- */
+// 모의 매매, 자동 연습, 자리 후보만 다룬다. 실제 매매일지, 자산, 가계부는 읽지도 바꾸지도 않는다
+const MOVE_FILE='trading-note-practice', MOVE_KEPT='trading-note-practice-kept-';
+const mCounts=x=>`모의 매매 ${x.paper.trades.length}개, 자동 연습 ${x.auto.trades.length}개, 자리 후보 ${x.ideas.list.length}개`;
+const mNow=()=>({type:MOVE_FILE,version:1,savedAt:Date.now(),paper,auto,ideas});
+function mClean(raw){
+  if(!raw||raw.type!==MOVE_FILE||raw.version!==1) throw Error('종류');
+  return {savedAt:finite(raw.savedAt)&&raw.savedAt>0?raw.savedAt:null,paper:cleanPaper(raw.paper),auto:cleanAuto(raw.auto),ideas:cleanIdeas(raw.ideas)};
+}
+const mKept=()=>Object.keys(localStorage).filter(k=>k.startsWith(MOVE_KEPT)).sort((a,b)=>Number(b.slice(MOVE_KEPT.length))-Number(a.slice(MOVE_KEPT.length)));
+$('mout').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(mNow())],{type:'application/json'}));
+  el('a',{href:url,download:`모의기록_${nowLocal().slice(0,16).replace('T','_').replace(':','')}.json`}).click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  toast('모의 기록 파일을 만들었어. 저장 창이 뜨면 저장해 줘. 다른 기기로 보낸 다음 거기서 모의 기록 가져오기를 눌러 줘.');
+};
+// 시세를 읽는 중에 바꾸면 옛 기록이 덮어쓸 수 있어서, 하던 일이 끝나길 기다렸다가 모두 멈추고 바꾼 뒤 다시 연다
+let mMoving=false;
+async function mReplace(next,msg,drop){
+  if(mMoving) return;
+  mMoving=true;
+  const until=Date.now()+20000, busy=()=>pTicking||pBusy||aBusy||iBusy||iEntering;
+  while(busy()&&Date.now()<until) await new Promise(r=>setTimeout(r,50));
+  if(busy()){mMoving=false;toast('시세를 받는 중이라 바꾸지 못했어. 잠시 뒤에 다시 해 줘.');return}
+  pTicking=pBusy=aBusy=iBusy=iEntering=true;
+  const keys=[PAPER_KEY,AUTO_KEY,IDEA_KEY], old=keys.map(k=>localStorage.getItem(k));let kept='';
+  try{
+    if(paper.trades.length||auto.trades.length||auto.on||ideas.list.length){
+      const k=MOVE_KEPT+Date.now();
+      localStorage.setItem(k,JSON.stringify(mNow()));kept=k;
+    }
+    [{...next.paper,last:true},next.auto,next.ideas].forEach((x,i)=>localStorage.setItem(keys[i],JSON.stringify(x)));
+    if(drop) localStorage.removeItem(drop);
+  }catch(e){
+    if(kept) localStorage.removeItem(kept);
+    keys.forEach((k,i)=>{try{if(old[i]===null)localStorage.removeItem(k);else localStorage.setItem(k,old[i])}catch(x){}});
+    pTicking=pBusy=aBusy=iBusy=iEntering=mMoving=false;
+    toast('저장 공간이 모자라서 바꾸지 못했어. 있던 기록은 그대로야.');return;
+  }
+  try{sessionStorage.setItem('moved',msg)}catch(e){}
+  location.reload();
+}
+function mTake(raw){
+  let next;
+  try{next=mClean(raw)}catch(e){toast('이 파일은 가져올 수 없어. 모의 기록 내보내기로 만든 파일인지 확인해 줘.');return}
+  const mine=mNow(), any=paper.trades.length||auto.trades.length||auto.on||ideas.list.length;
+  if(!confirm(`파일 (${next.savedAt?pWhen(next.savedAt)+'에 내보냄':'날짜 모름'}): ${mCounts(next)}.\n이 기기: ${mCounts(mine)}.\n\n이 기기의 모의 기록을 파일 내용으로 바꿀까? ${any?'지금 있는 모의 기록은 따로 보관해서 되돌릴 수 있어. ':''}실제 매매일지와 자산 기록은 그대로야.`)) return;
+  return mReplace(next,'모의 기록을 가져왔어. 밀린 건 지난 시세로 채울게.');
+}
+$('min').onclick=()=>$('mfile').click();
+$('mfile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  let raw=null;
+  try{raw=JSON.parse(await file.text())}catch(err){}
+  return mTake(raw);
+};
+$('mundo').onclick=()=>{
+  const k=mKept()[0];let next;
+  try{next=mClean(JSON.parse(localStorage.getItem(k)))}catch(e){toast('보관해 둔 기록을 읽지 못했어. 지금 기록은 그대로야.');return}
+  if(!confirm(`가져오기 전 기록 (${pWhen(next.savedAt)}에 보관): ${mCounts(next)}.\n이 기기: ${mCounts(mNow())}.\n\n가져오기 전 기록으로 되돌릴까? 지금 기록은 대신 보관해 둘게.`)) return;
+  return mReplace(next,'가져오기 전 기록으로 되돌렸어.',k);
+};
+function mReport(){
+  const out=[`모의 매매 결과 (${pWhen(Date.now())}, 가상 매매)`], side=t=>t.side>0?'롱':'숏', rate=(l,n=l.length)=>n?`승률 ${fmt(l.filter(t=>pNet(t,t.exit)>0).length/n*100,1)}%, 합계 ${usdtS(l.reduce((s,t)=>s+pNet(t,t.exit),0))}`:'', btc=pPrices.BTCUSDT, a=pAccount();
+  const held=t=>{const p=pPrices[t.product];return `${side(t)} ${t.lev?fmt(t.lev,0)+'배 ':''}${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}, 진입 ${fmt(t.entry,4)} (${pWhen(t.openAt)}), 손절 ${t.stop?fmt(t.stop,4):'없음'}, 목표 ${t.target?fmt(t.target,4):'없음'}${p>0?`, 지금 비용 빼고 ${usdtS(pNet(t,p))}`:''}`};
+  const ended=t=>`${side(t)} ${t.lev?fmt(t.lev,0)+'배 ':''}${fmt(t.entry,4)} → ${fmt(t.exit,4)}, ${t.by}, ${usdtS(pNet(t,t.exit))} (${pWhen(t.closeAt)})`;
+  const last=l=>[...l].sort((x,y)=>y.closeAt-x.closeAt).slice(0,10);
+  if(btc>0) out.push(`비트코인 ${fmt(btc,1)}`);
+  out.push('','[직접 한 모의 매매]',`잔고 ${usdt(a.wallet)}${a.known?`, 평가 잔고 ${usdt(a.equity)}`:''}`);
+  const done=paper.trades.filter(t=>t.exit!==null);
+  out.push(`청산 ${done.length}번${done.length?', '+rate(done):''}`);
+  pOpen().forEach(t=>out.push(`- 들고 있음: ${shortName(t.product)} ${held(t)}`));
+  last(done).forEach(t=>out.push(`- ${shortName(t.product)} ${ended(t)}`));
+  out.push('','[자동 연습]',auto.startAt?`${auto.on?'켜져 있음':'멈춤'}, ${pWhen(auto.startAt)}부터, ${fmt(auto.lev,0)}배, 손절 ${fmt(PLANS[auto.plan].stop*100)}% / 목표 ${fmt(PLANS[auto.plan].target*100)}%`:'아직 시작 안 함');
+  if(auto.startAt) for(const [m,x] of Object.entries(METHODS)){
+    const all=auto.trades.filter(t=>t.m===m), l=all.filter(t=>t.exit!==null), o=all.find(t=>t.exit===null);
+    out.push(`- ${x.name}: ${l.length}번${l.length?', '+rate(l):''}${o?`, 들고 있음 ${side(o)} ${fmt(o.entry,1)}${btc>0?` (${usdtS(pNet(o,btc))})`:''}`:''}`);
+  }
+  out.push('','[자리 후보]');
+  for(const s of [1,-1]){
+    const all=ideas.list.filter(c=>c.side===s), l=all.filter(c=>c.state==='done'), n=k=>all.filter(c=>c.state===k).length;
+    out.push(`${sideName(s)}: 끝남 ${l.length}번${l.length?', '+rate(l):''}, 실패한 자리 ${n('failed')}번, 지나감 ${n('passed')}번`);
+  }
+  for(const c of iActive()) out.push(c.state==='in'?`- 들고 있음: ${held(c)}`:`- ${c.state==='sig'?'확정, 안 들어감':c.touchedAt?'가격대에 닿음':'기다림'}: ${side(c)} ${fmt(c.lo,1)}~${fmt(c.hi,1)}, 확인 ${c.ok?fmt(c.ok,1):'없음'}, 손절 ${fmt(c.stop,1)}, 목표 ${fmt(c.target,1)}`);
+  last(ideas.list.filter(c=>c.state==='done')).forEach(c=>out.push('- '+ended(c)));
+  out.push('','손익은 모두 비용을 뺀 값');
+  return out.join('\n');
+}
+$('mcopy').onclick=async()=>{
+  const text=mReport(), box=$('mtext');
+  try{await navigator.clipboard.writeText(text);box.hidden=true;toast('결과를 복사했어. 클깅이한테 붙여넣어 줘.')}
+  catch(e){box.value=text;box.hidden=false;box.focus();box.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}toast(ok?'결과를 복사했어. 클깅이한테 붙여넣어 줘.':'저절로 복사하지 못했어. 아래 글을 직접 복사해 줘. 폰은 길게 누르고, 컴퓨터는 Ctrl+C를 누르면 돼.');box.hidden=ok}
+};
+$('mundo').hidden=!mKept().length;
+try{const m=sessionStorage.getItem('moved');if(m){sessionStorage.removeItem('moved');toast(m)}}catch(e){}
+
 $('pfull').dataset.full='';
 $('pfull').onclick=()=>setFull(fullBox?null:$('pchartbox'));
 function pEnter(){
@@ -2960,6 +3067,7 @@ $('file').onchange=async e=>{
   try{
     const raw=JSON.parse(await file.text());
     if(raw&&raw.type===BUDGET_FILE){loadBudgetFile(raw);return}
+    if(raw&&raw.type===MOVE_FILE){mTake(raw);return}
     next=clean(raw);next.budget=cleanBudget(next.budget);
   }catch(err){toast('이 파일은 불러올 수 없어. 이 사이트에서 저장한 백업 파일인지 확인해 줘.');return}
   if(!confirm(`백업에 있는 것: ${counts(next)}.\n지금 있는 것: ${counts(state)}.\n지금 있는 것을 지우고 백업 내용으로 바꿀까?`))return;
