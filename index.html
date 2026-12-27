@@ -2962,8 +2962,9 @@ function aSum(p){
   const box=(name,text,v=0)=>el('div',{},el('span',{className:'dim',textContent:name}),el('b',{className:tone(v),textContent:text}));
   $('asum').replaceChildren(box(`지금 가상 자산 (${fmt(AUTO_START,0)} USDT로 시작)`,now),box('처음보다',diff,all||0),box('끝난 매매 손익',n?usdtS(sum):'-',sum),
     box('승률',n?`${fmt(wins/n*100,1)}%`:'-'),box('끝난 매매',`${n}번${n?` (이김 ${wins}번)`:''}`));
-  $('anow').replaceChildren(el('div',{},el('span',{className:'dim',textContent:`가상 자산 (시작 ${fmt(AUTO_START,0)})`}),el('br'),el('b',{textContent:now}),el('br'),el('span',{className:tone(all||0),textContent:diff})),
-    ...open.map(t=>el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${METHODS[t.m].short}, 진입 ${fmt(t.entry,1)}`,el('br'),
+  $('anow').replaceChildren(el('div',{},el('span',{className:'dim',textContent:`가상 자산 (시작 ${fmt(AUTO_START,0)})`}),el('br'),el('b',{textContent:now}),el('br'),el('span',{className:tone(all||0),textContent:diff}),
+      el('br'),el('span',{className:'dim',textContent:`진입 ${n+open.length}번 (끝남 ${n}, 들고 있음 ${open.length})`})),
+    ...open.map(t=>el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${METHODS[t.m].short}`,el('br'),`${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}, 진입 ${fmt(t.entry,1)}`,el('br'),
       el('b',{className:p>0?tone(pGross(t,p)):'',textContent:p>0?aPct(t,p):'-'}),el('br'),el('span',{className:'dim',textContent:p>0?`비용 빼고 ${usdtS(pNet(t,p))}`:''}))),
     ...(open.length?[]:[el('div',{},el('span',{className:'dim',textContent:'지금 들고 있는 포지션이 없어.'}))]));
   if(pChart&&pChart.held&&p>0) for(const [l,t] of pChart.held) l.applyOptions({title:aTitle(t)});
