@@ -116,7 +116,9 @@ dialog::backdrop{background:#0009}
 .pcard:first-child{border-top:0;padding-top:0}
 .preason{font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 #plog,#alog{max-height:520px;overflow-y:auto}
-#autobox,#ideabox,#movebox{grid-column:1/-1}
+#autobox,#atablebox,#ideabox,#movebox,#handbox{grid-column:1/-1}
+#hand{margin:0;border:0;padding:0}
+#asum{border-bottom:0;padding-bottom:0}
 .phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px}
 .plev{margin-left:8px;padding:2px 7px;border:1px solid;border-radius:6px;font-size:14px}
 .ppnl{font-size:18px}
@@ -147,7 +149,7 @@ body.fullon{overflow:hidden}
   padding:6px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));display:flex;flex-direction:column}
 .full #chart{flex:1;height:auto;min-height:0;margin:6px 0 0}
 .full #pchart{flex:1;height:auto;min-height:0;margin:6px 0 0}
-.full #symnote,.full #indbox,.full #addchart,.full #delchart{display:none}
+.full>.dim,.full #symnote,.full #indbox,.full #addchart,.full #delchart{display:none}
 .full #modebar{margin-bottom:6px}
 .full .bar{gap:6px;margin:0}
 .full .bar>.row{flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none}
@@ -257,35 +259,38 @@ body.fullon{overflow:hidden}
 </main>
 
 <main id="paper" hidden>
+  <section id="autobox" aria-labelledby="ah">
+    <div class="row head" style="margin-bottom:4px"><h2 id="ah">클깅이 자동매매 (가상)</h2><span class="dim" id="astate"></span></div>
+    <p class="dim">비트코인 5분봉에서 네 방식이 신호가 나올 때마다 같은 조건으로 가상 매매해. 실제 주문은 하지 않아.</p>
+    <p class="warn" id="afail" hidden>시세를 못 받아서 자동매매가 밀렸어. 다시 받으면 밀린 것부터 채울게.</p>
+    <div class="stats num" id="asum" style="margin:12px 0 0"></div>
+    <div id="aopenwrap" style="margin-top:14px" hidden><h3 style="font-size:15px;margin:0 0 8px">들고 있는 가상 포지션</h3><div class="split" id="aopen"></div></div>
+    <details id="asetbox"><summary>자동매매 설정, 멈추기</summary>
+    <form id="aform" class="row" style="margin-top:10px;align-items:flex-end">
+      <label class="f" style="width:110px">레버리지 (배)<input name="lev" type="number" min="1" max="150" step="any" inputmode="decimal" required></label>
+      <label class="f" style="flex:1;min-width:190px;max-width:300px">손절 / 목표<select name="plan"><option value="c">1% / 2%</option><option value="b">0.6% / 1.2%</option><option value="a">0.3% / 0.6%</option></select></label>
+      <button class="primary" id="ago"></button><button type="button" class="quiet" id="areset">처음부터 다시</button>
+    </form>
+    <div id="ahint" style="margin-top:8px"></div>
+    </details>
+  </section>
   <section id="pchartbox" aria-label="모의 매매 차트">
     <div class="row head" style="margin-bottom:8px"><h2>모의 매매</h2><button type="button" id="pfull">크게 보기</button></div>
     <div class="row bar"><div class="row seg" id="psymbols"></div><div class="row seg" id="pintervals"></div></div>
     <p class="dim" id="pnas" hidden>NAS100은 바이비트 시세를 받을 수 없어서 24시간 열려 있는 다른 나스닥100 선물 가격으로 체결해.</p>
     <p class="warn" id="pstale" hidden>시세가 잠시 끊겼어. 지금 보이는 가격은 옛날 가격일 수 있어.</p>
     <p class="warn" id="ppickhint" hidden></p>
+    <p class="dim">화살표는 들어간 자리(위쪽 화살표 롱, 아래쪽 화살표 숏), 점은 나온 자리야(초록 이익, 빨강 손실). 방식별 성적에서 이름을 누르면 그 방식만 글자와 함께 보여.</p>
     <div id="pchart"></div>
     <div id="idetail" hidden></div>
   </section>
-  <div class="side">
-    <section aria-label="모의 주문">
-      <div class="qty" id="pacct"></div>
-      <form id="porder" class="grid2">
-        <div class="row seg wide" id="pside"></div>
-        <label class="f wide">한 번에 잃을 금액 (잔고의 %)<input name="risk" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
-        <label class="f" id="plevwrap"><span id="plevlabel"></span><input name="lev" type="number" min="1" step="any" inputmode="decimal"></label>
-        <label class="f"><span id="pqtylabel"></span><input name="qty" type="number" min="0" step="any" inputmode="decimal"></label>
-        <div><label class="f" for="pstop">손절가 (선택)</label><div class="pfill"><input id="pstop" name="stop" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="ppstop" aria-label="손절가 차트에서 찍기">찍기</button></div></div>
-        <div><label class="f" for="ptarget">목표가 (선택)</label><div class="pfill"><input id="ptarget" name="target" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="pptarget" aria-label="목표가 차트에서 찍기">찍기</button></div></div>
-        <label class="f wide">진입 이유<textarea name="reason" rows="2" maxlength="1000" placeholder="왜 지금 들어가는지"></textarea></label>
-        <div class="wide num" id="pest"></div>
-        <button class="primary wide" id="pgo"></button>
-      </form>
-    </section>
-    <section aria-labelledby="poh"><div class="row head"><h2 id="poh">들고 있는 포지션</h2></div><div id="popen"></div></section>
-    <section aria-labelledby="plh"><div class="row head"><h2 id="plh">진입·청산 기록</h2><span class="dim" id="pcount"></span></div><div id="plog"></div>
-      <p class="dim" style="margin-top:10px">연습용이라 실제 매매일지, 자산관리와 따로 저장돼. 비용은 진입과 청산을 합쳐 0.15%로 계산하고, 펀딩비는 빠져 있어. 2026년 12월 26일에 비용을 바꾸기 전 기록은 그때 기준인 0.11% 그대로야. 강제 청산 가격은 바이비트 유지 증거금 비율로 계산한 대략의 값이야. 나스닥은 레버리지 칸이 없고 평가 잔고가 0이 되면 청산돼.</p>
-      <button type="button" class="quiet" id="preset">모의 매매 처음부터 다시</button></section>
-  </div>
+  <section aria-labelledby="alh"><div class="row head"><h2 id="alh">자동매매 기록</h2><span class="dim" id="alogname"></span></div><div id="alog"></div></section>
+  <section id="atablebox" aria-labelledby="ath">
+    <div class="row head" style="margin-bottom:0"><h2 id="ath">방식별 성적</h2></div>
+    <div class="table num" id="atable"></div>
+    <p class="dim" id="anote" style="margin-top:8px"></p>
+    <p class="dim" style="margin-top:10px">연습 결과가 좋아도 실제 매매에서 번다는 뜻은 아니야. 이 창을 닫아도 다음에 모의 매매 탭을 열면 밀린 신호를 지난 시세로 채워.</p>
+  </section>
   <section id="ideabox" aria-labelledby="ih">
     <div class="row head"><h2 id="ih">자리 후보 (비트코인)</h2><button type="button" class="primary" id="iadd">후보 추가</button></div>
     <p class="warn" id="ifail" hidden>시세를 못 받아서 후보 확인이 밀렸어. 다시 받으면 밀린 것부터 채울게.</p>
@@ -323,26 +328,35 @@ body.fullon{overflow:hidden}
     <details id="ipastwrap" hidden><summary id="ipastname"></summary><div id="ipast"></div></details>
     <p class="dim" style="margin-top:10px">가격대에 닿은 뒤 15분봉이 확인 가격을 넘어 마감하면 차트에 ◆가 뜨고, 다음 봉 시작 가격으로 모의 진입해서 채점해. 실제 주문은 하지 않아. ◆는 틀려도 지우지 않고, 누르면 자세히 볼 수 있어. 수량은 50배, 모의 매매 잔고의 1% 기준이고, 성적은 왕복 비용 0.15%를 뺀 값이야. 결과는 그 잔고에 더하지 않아.</p>
   </section>
-  <section id="autobox" aria-labelledby="ah">
-    <div class="row head"><h2 id="ah">자동 연습</h2><span class="dim" id="astate"></span></div>
-    <p class="dim">비트코인 5분봉에서 네 방식이 신호가 나올 때마다 같은 조건으로 가상 매매해. 위의 가상 잔고와도 따로 계산해.</p>
-    <form id="aform" class="row" style="margin-top:10px;align-items:flex-end">
-      <label class="f" style="width:110px">레버리지 (배)<input name="lev" type="number" min="1" max="150" step="any" inputmode="decimal" required></label>
-      <label class="f" style="flex:1;min-width:190px;max-width:300px">손절 / 목표<select name="plan"><option value="c">1% / 2%</option><option value="b">0.6% / 1.2%</option><option value="a">0.3% / 0.6%</option></select></label>
-      <button class="primary" id="ago"></button><button type="button" class="quiet" id="areset">처음부터 다시</button>
-    </form>
-    <div id="ahint" style="margin-top:8px"></div>
-    <p class="warn" id="afail" hidden>시세를 못 받아서 자동 연습이 밀렸어. 다시 받으면 밀린 것부터 채울게.</p>
-    <div class="table num" id="atable"></div>
-    <p class="dim" id="anote" style="margin-top:8px"></p>
-    <div id="alog" style="margin-top:12px"></div>
-    <p class="dim" style="margin-top:10px">연습 결과가 좋아도 실제 매매에서 번다는 뜻은 아니야. 이 창을 닫아도 다음에 모의 매매 탭을 열면 밀린 신호를 지난 시세로 채워.</p>
-  </section>
   <section id="movebox" aria-labelledby="mh">
     <div class="row head"><h2 id="mh">다른 기기로 옮기기</h2></div>
     <div class="row"><button type="button" id="mout">모의 기록 내보내기</button><button type="button" id="min">모의 기록 가져오기</button><input id="mfile" type="file" hidden><button type="button" id="mcopy">결과 복사</button><button type="button" class="quiet" id="mundo" hidden>가져오기 전으로 되돌리기</button></div>
     <textarea id="mtext" rows="8" readonly hidden aria-label="모의 매매 결과" style="margin-top:8px"></textarea>
-    <p class="dim" style="margin-top:10px">모의 매매, 자동 연습, 자리 후보만 옮겨. 실제 매매일지와 자산 기록은 안 들어가. 한 번 옮기면 자동 연습과 자리 후보는 두 기기에서 같은 시세로 계산돼. 직접 진입하거나 후보를 고친 건 다시 옮겨야 다른 기기에 나와.</p>
+    <p class="dim" style="margin-top:10px">모의 매매, 자동매매, 자리 후보만 옮겨. 실제 매매일지와 자산 기록은 안 들어가. 한 번 옮기면 자동매매와 자리 후보는 두 기기에서 같은 시세로 계산돼. 직접 진입하거나 후보를 고친 건 다시 옮겨야 다른 기기에 나와.</p>
+  </section>
+  <section id="handbox">
+    <details id="hand"><summary>직접 진입하는 모의 매매 <span class="dim" id="handname"></span></summary>
+      <div class="split" style="margin-top:12px">
+        <div>
+      <div class="qty" id="pacct"></div>
+      <form id="porder" class="grid2">
+        <div class="row seg wide" id="pside"></div>
+        <label class="f wide">한 번에 잃을 금액 (잔고의 %)<input name="risk" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+        <label class="f" id="plevwrap"><span id="plevlabel"></span><input name="lev" type="number" min="1" step="any" inputmode="decimal"></label>
+        <label class="f"><span id="pqtylabel"></span><input name="qty" type="number" min="0" step="any" inputmode="decimal"></label>
+        <div><label class="f" for="pstop">손절가 (선택)</label><div class="pfill"><input id="pstop" name="stop" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="ppstop" aria-label="손절가 차트에서 찍기">찍기</button></div></div>
+        <div><label class="f" for="ptarget">목표가 (선택)</label><div class="pfill"><input id="ptarget" name="target" type="number" min="0" step="any" inputmode="decimal"><button type="button" id="pptarget" aria-label="목표가 차트에서 찍기">찍기</button></div></div>
+        <label class="f wide">진입 이유<textarea name="reason" rows="2" maxlength="1000" placeholder="왜 지금 들어가는지"></textarea></label>
+        <div class="wide num" id="pest"></div>
+        <button class="primary wide" id="pgo"></button>
+      </form>
+        </div>
+        <div><h3>들고 있는 포지션</h3><div id="popen"></div></div>
+        <div><h3>진입·청산 기록 <span class="dim" id="pcount"></span></h3><div id="plog"></div>
+      <p class="dim" style="margin-top:10px">연습용이라 실제 매매일지, 자산관리와 따로 저장돼. 비용은 진입과 청산을 합쳐 0.15%로 계산하고, 펀딩비는 빠져 있어. 2026년 12월 26일에 비용을 바꾸기 전 기록은 그때 기준인 0.11% 그대로야. 강제 청산 가격은 바이비트 유지 증거금 비율로 계산한 대략의 값이야. 나스닥은 레버리지 칸이 없고 평가 잔고가 0이 되면 청산돼.</p>
+      <button type="button" class="quiet" id="preset">모의 매매 처음부터 다시</button></div>
+      </div>
+    </details>
   </section>
 </main>
 
@@ -1942,7 +1956,7 @@ $('bfile').onchange=async e=>{
 };
 
 /* ---------- 모의 매매 ---------- */
-// 실제 기록(state)과 섞이지 않게 저장 위치부터 따로 쓴다. 여기서는 state를 읽기만 하고 바꾸지 않는다
+// 실제 기록과 섞이지 않게 저장 위치부터 따로 쓴다. 매매일지, 자산, 가계부는 읽지도 바꾸지도 않는다. state에서는 차트에 켜 둔 지표 설정만 같이 쓴다(makeChart)
 const PAPER_KEY='trading-note-paper-v1', PAPER_START=1000, PAPER_COST=.00075, OLD_COST=.00055, MIN1=6e4, MIN15=9e5;
 // PAPER_COST: 편도 비용(왕복 0.15%). OLD_COST: 2026-12-26에 비용을 바꾸기 전 기록(왕복 0.11%)
 const PAPER_PRODUCTS=Object.keys(PRODUCTS).filter(k=>!PRODUCTS[k].old);
@@ -2261,7 +2275,8 @@ const pWhen=ms=>new Date(ms-new Date(ms).getTimezoneOffset()*6e4).toISOString().
 /* 포지션 한 칸. 수익률은 바이비트처럼 비용을 빼기 전 손익 ÷ 진입 증거금이다 */
 const pct=n=>(n>0?'+':'')+fmt(n,2)+'%';
 const pBase=()=>paper.trades.reduce((a,t)=>t.exit===null?a:a+pNet(t,t.exit),PAPER_START); // 들고 있는 것을 빼고 본 잔고
-function pBox(t){
+// base, of: 비용을 뺀 손익을 무엇의 몇 %로 보여줄지. 자동매매는 모의 잔고를 쓰지 않아서 증거금 대비로 본다
+function pBox(t,base=pBase,of='잔고'){
   const p=PRODUCTS[t.product], d=pDecimals(t.product), lev=t.lev||(LEV_TIERS[t.product]?null:p.maxLev), liq=pLiq(t), c=(a,b)=>el('div',{},el('span',{textContent:a}),b);
   const val=x=>el('b',{textContent:x}), pnl=el('b',{className:'ppnl'}), now=val('-'), net=el('b',{}), size=val('-');
   const node=el('div',{className:'num'},
@@ -2273,7 +2288,7 @@ function pBox(t){
     const g=pGross(t,price), n=pNet(t,price);
     now.textContent=fmt(price,d);size.textContent=usdt(pValue(t,price));
     pnl.textContent=usdtS(g)+(lev?` (${pct(g/pMargin(t)*100)})`:'');pnl.className='ppnl '+tone(g);
-    net.textContent=`${usdtS(n)}, 잔고의 ${pct(n/pBase()*100)}`;net.className=tone(n);
+    net.textContent=`${usdtS(n)}, ${of}의 ${pct(n/base()*100)}`;net.className=tone(n);
   }};
 }
 function pDraw(){
@@ -2296,8 +2311,10 @@ function pDraw(){
       el('p',{className:'dim num',textContent:`${t.lev?`${fmt(t.lev,0)}배, `:''}${t.by===LIQ?`증거금 ${usdt(pMargin(t))}를 모두 잃음`:`비용 ${usdt(pFee(t,t.entry)+pFee(t,t.exit))}`}`}),
       ...(t.reason?[el('p',{className:'preason',textContent:t.reason})]:[]));
   }):[el('p',{className:'dim',textContent:'청산하면 여기에 진입과 청산이 남아.'})]));
+  $('handname').textContent=pOpen().length?`(들고 있는 포지션 ${pOpen().length}개)`:'';
   pButtons();pLive();pMarks();
 }
+$('hand').ontoggle=()=>pMarks();
 // 시세가 올 때는 숫자만 바꾼다. 버튼을 새로 그리면 누르는 도중에 사라질 수 있다
 function pLive(){
   const a=pAccount();
@@ -2357,10 +2374,11 @@ function pMarks(){
   if(!me||!me.marks) return;
   const at=ms=>{const s=ms/1000+32400;if(s<me.data[0].time)return null;let r=me.data[0].time;for(const k of me.data){if(k.time>s)break;r=k.time}return r};
   const out=[];
-  for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):[...paper.trades,...iTrades().filter(c=>!c.sigAt)]).filter(t=>t.product===me.symbol)){
-    const name=(t.state?'후보 ':'')+(t.side>0?'롱':'숏'), a=at(t.openAt), b=t.exit===null?null:at(t.closeAt), below=t.side>0;
-    if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color.entry,text:name+' 진입'});
-    if(b!==null) out.push({time:b,position:below?'aboveBar':'belowBar',shape:'circle',color:pNet(t,t.exit)>0?me.color.target:me.color.stop,text:t.by==='직접 청산'?name+' 청산':`${name} ${t.by}`});
+  // 자동매매를 먼저 보여준다. 직접 한 것은 맨 아래 칸을 펼쳤을 때만 섞는다
+  for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):[...auto.trades,...iTrades().filter(c=>!c.sigAt),...($('hand').open?paper.trades:[])]).filter(t=>t.product===me.symbol)){
+    const name=(t.m?METHODS[t.m].short+' ':t.state?'후보 ':'')+(t.side>0?'롱':'숏'), a=at(t.openAt), b=t.exit===null?null:at(t.closeAt), below=t.side>0, quiet=t.m&&!aShow; // 네 방식을 다 보여줄 때는 글자가 겹쳐서 모양만
+    if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color.entry,text:quiet?'':name+' 진입'});
+    if(b!==null) out.push({time:b,position:below?'aboveBar':'belowBar',shape:'circle',color:pNet(t,t.exit)>0?me.color.target:me.color.stop,text:quiet?'':t.by==='직접 청산'?name+' 청산':`${name} ${t.by}`});
   }
   me.marks.setMarkers(out.sort((a,b)=>a.time-b.time));
   pLines();
@@ -2371,10 +2389,12 @@ function pLines(){
   me.lines.forEach(l=>me.candle.removePriceLine(l));me.lines=[];
   const add=(price,kind,title,style)=>{if(price>0)me.lines.push(me.candle.createPriceLine({price,color:me.color[kind],lineWidth:style?1:2,lineStyle:style,axisLabelVisible:true,title}))};
   for(const t of [...pOpen(),...iActive().filter(c=>c.state==='in')].filter(t=>t.product===me.symbol)){add(t.entry,'entry',(t.state?'후보 ':'')+(t.side>0?'롱':'숏'),0);add(t.stop,'stop','손절',0);add(t.target,'target','목표',0)}
+  // 자동매매는 진입가만 긋고, 방식을 하나 고르면 그 방식의 손절과 목표도 긋는다
+  for(const t of auto.trades.filter(t=>t.exit===null&&t.product===me.symbol&&(!aShow||t.m===aShow))){add(t.entry,'entry',METHODS[t.m].short+(t.side>0?' 롱':' 숏'),0);if(aShow){add(t.stop,'stop','손절',0);add(t.target,'target','목표',0)}}
   const o=pRead();add(o.stop,'stop','넣을 손절',2);add(o.target,'target','넣을 목표',2);
 }
 /* ---------- 자리 후보: 롱·숏 자리를 적어 두고 채점 ---------- */
-// 직접 하는 모의 매매, 자동 연습과 따로 저장한다. 비트코인만, 50배와 잔고 1% 기준.
+// 직접 하는 모의 매매, 자동매매와 따로 저장한다. 비트코인만, 50배와 잔고 1% 기준.
 // wait 기다림 → 가격대에 닿은 뒤 15분봉이 확인 가격을 넘어 마감하면 확정(다이아몬드) → in 모의 진입 → done
 // sig 확정됐지만 안 들어감, failed 확정 전에 손절가에 닿음, passed 지나감. 실제 주문은 없다
 // v1: 확인 가격이 생기기 전 후보. 처음 한 번 읽어 오고 지우지 않는다
@@ -2787,14 +2807,14 @@ function iBands(me,v){
 setInterval(iTick,5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)iTick()});
 
-/* ---------- 자동 연습: 네 방식을 같은 조건으로 가상 매매 ---------- */
+/* ---------- 자동매매: 네 방식을 같은 조건으로 가상 매매 ---------- */
 // 직접 하는 모의 매매와도 따로 저장한다. 끝난 5분봉만 차례로 읽어서, 창을 닫아 둔 동안의 신호도 다시 열면 채워진다
 const AUTO_KEY='trading-note-auto-v1', AUTO_MARGIN=100, AUTO_MAX=2000, MIN5=3e5, AUTO_WARM=400;
 const METHODS={
-  ema:{name:'평균선 추세',why:s=>s>0?'5분봉 짧은 평균선(9)이 긴 평균선(21) 위로 올라감. 15분봉도 오름세':'5분봉 짧은 평균선(9)이 긴 평균선(21) 아래로 내려감. 15분봉도 내림세'},
-  bb:{name:'볼린저밴드 돌파',why:s=>s>0?'5분봉이 볼린저밴드 위쪽 띠를 뚫고 끝남':'5분봉이 볼린저밴드 아래쪽 띠를 뚫고 끝남'},
-  rsi:{name:'RSI 되돌림',why:s=>s>0?'RSI가 30 아래로 내려갔다가 다시 올라옴':'RSI가 70 위로 올라갔다가 다시 내려옴'},
-  macd:{name:'MACD 교차',why:s=>s>0?'MACD 선이 신호선 위로 올라감':'MACD 선이 신호선 아래로 내려감'}
+  ema:{name:'평균선 추세',short:'평균선',why:s=>s>0?'5분봉 짧은 평균선(9)이 긴 평균선(21) 위로 올라감. 15분봉도 오름세':'5분봉 짧은 평균선(9)이 긴 평균선(21) 아래로 내려감. 15분봉도 내림세'},
+  bb:{name:'볼린저밴드 돌파',short:'볼린저',why:s=>s>0?'5분봉이 볼린저밴드 위쪽 띠를 뚫고 끝남':'5분봉이 볼린저밴드 아래쪽 띠를 뚫고 끝남'},
+  rsi:{name:'RSI 되돌림',short:'RSI',why:s=>s>0?'RSI가 30 아래로 내려갔다가 다시 올라옴':'RSI가 70 위로 올라갔다가 다시 내려옴'},
+  macd:{name:'MACD 교차',short:'MACD',why:s=>s>0?'MACD 선이 신호선 위로 올라감':'MACD 선이 신호선 아래로 내려감'}
 };
 const PLANS={a:{stop:.003,target:.006,hours:2},b:{stop:.006,target:.012,hours:4},c:{stop:.01,target:.02,hours:12}};
 const autoNew=()=>({version:1,on:false,startAt:null,cursor:0,lev:50,plan:'c',trades:[]});
@@ -2818,10 +2838,10 @@ function loadAuto(){
     return autoNew();
   }
 }
-let auto=loadAuto(), aShow='', aBusy=false, aFail=false, aCells=[], aRows=[];
+let auto=loadAuto(), aShow='', aBusy=false, aFail=false, aCells=[], aRows=[], aBoxes=[];
 function saveAuto(){
   try{localStorage.setItem(AUTO_KEY,JSON.stringify(auto));return true}
-  catch(e){toast('자동 연습을 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
+  catch(e){toast('자동매매를 저장하지 못했어. 창을 닫으면 사라질 수 있어.');return false}
 }
 addEventListener('storage',e=>{if(e.key===AUTO_KEY){auto=loadAuto();if(view==='paper'){aDraw();pMarks()}}});
 
@@ -2898,12 +2918,12 @@ $('aform').onsubmit=async e=>{
     Object.assign(auto,{lev,plan:f.plan.value,startAt:Date.now()});
   }else await aRun(); // 멈춰 둔 동안의 신호로는 들어가지 않게, 들고 있던 것만 먼저 따라잡는다
   auto.cursor=Math.max(auto.cursor,now);auto.on=true;
-  if(saveAuto()) toast('자동 연습을 시작했어. 신호가 나오면 가상으로 들어갈게.');
+  if(saveAuto()) toast('자동매매를 시작했어. 신호가 나오면 가상으로 들어갈게.');
   aDraw();
 };
 $('aform').oninput=()=>aHint();
 $('areset').onclick=()=>{
-  if(aBusy||!confirm('자동 연습 기록을 모두 지울까? 직접 한 모의 매매와 실제 기록은 그대로야.')) return;
+  if(aBusy||!confirm('자동매매 기록을 모두 지울까? 직접 한 모의 매매와 실제 기록은 그대로야.')) return;
   auto={...autoNew(),lev:auto.lev,plan:auto.plan};aShow='';saveAuto();aDraw();pMarks();
 };
 function aHint(){
@@ -2919,19 +2939,37 @@ function aHint(){
 // 시세가 올 때는 들고 있는 것의 손익만 바꾼다
 function aTick(){
   const p=pPrices.BTCUSDT;
+  for(const b of aBoxes)b.show(p);
+  aSum(p);
   for(const [c,t] of aCells)c.textContent=(t.side>0?'롱 ':'숏 ')+(p>0?usdtS(pNet(t,p)):'');
   for(const [b,t] of aRows){const x=p>0?pNet(t,p):null;b.textContent=x===null?'-':usdtS(x);b.className='num '+tone(x||0)}
+}
+// 맨 위 요약. 전체 손익은 끝난 매매에 들고 있는 것의 지금 손익(비용 뺌)을 더한 값
+function aSum(p){
+  const done=auto.trades.filter(t=>t.exit!==null), open=auto.trades.filter(t=>t.exit===null), n=done.length, wins=done.filter(t=>pNet(t,t.exit)>0).length;
+  const sum=done.reduce((s,t)=>s+pNet(t,t.exit),0), live=open.length&&!(p>0)?null:open.reduce((s,t)=>s+pNet(t,p),0);
+  const box=(name,text,v=0)=>el('div',{},el('span',{className:'dim',textContent:name}),el('b',{className:tone(v),textContent:text}));
+  $('asum').replaceChildren(box('지금까지 전체 손익',live===null?'-':usdtS(sum+live),live===null?0:sum+live),box('끝난 매매 손익',n?usdtS(sum):'-',sum),
+    box('승률',n?`${fmt(wins/n*100,1)}%`:'-'),box('끝난 매매',`${n}번${n?` (이김 ${wins}번)`:''}`));
 }
 function aDraw(){
   const f=$('aform').elements, begun=auto.trades.length>0||auto.on;
   if(begun||document.activeElement!==f.lev) f.lev.value=begun?auto.lev:f.lev.value||auto.lev;
   if(begun) f.plan.value=auto.plan;
   f.lev.disabled=f.plan.disabled=begun;
-  $('ago').textContent=auto.on?'멈추기':begun?'이어서 하기':'자동 연습 시작';$('ago').classList.toggle('primary',!auto.on);
+  $('ago').textContent=auto.on?'멈추기':begun?'이어서 하기':'자동매매 시작';$('ago').classList.toggle('primary',!auto.on);
+  if(!begun) $('asetbox').open=true;
   $('areset').hidden=!begun;$('afail').hidden=!aFail;
   $('astate').textContent=auto.on?`켜져 있어. ${pWhen(auto.startAt)}부터`:begun?'멈춰 있어':'';
   aHint();
-  aCells=[];
+  aCells=[];aBoxes=[];
+  const holding=auto.trades.filter(t=>t.exit===null);
+  $('aopenwrap').hidden=!holding.length;
+  $('aopen').replaceChildren(...holding.map(t=>{
+    const box=pBox(t,()=>pMargin(t),'증거금');aBoxes.push(box);
+    return el('div',{},el('p',{className:'dim',textContent:`${METHODS[t.m].name}, 진입 ${pWhen(t.openAt)}`}),box.node,
+      el('p',{className:'dim num',textContent:`손절 ${fmt(t.stop,1)}, 목표 ${fmt(t.target,1)}`}));
+  }));
   const sum=l=>l.reduce((s,t)=>s+pNet(t,t.exit),0);
   $('atable').replaceChildren(table([['방식'],['끝난 매매','r'],['승률','r'],['누적 손익','r'],['한 번 평균','r'],['강제 청산','r'],['지금']],Object.entries(METHODS).map(([m,x])=>{
     const all=auto.trades.filter(t=>t.m===m), done=all.filter(t=>t.exit!==null), open=all.find(t=>t.exit===null), s=sum(done), n=done.length;
@@ -2946,7 +2984,8 @@ function aDraw(){
   $('anote').textContent=begun?(least<30?'아직 기록이 적어서 승률은 운에 크게 흔들려. 방식마다 적어도 30번, 되도록 100번은 넘긴 뒤에 비교해 줘. ':'')+'승률이 높아도 누적 손익이 마이너스일 수 있으니 둘을 같이 봐. 방식 이름을 누르면 그 방식만 차트와 목록에 나와.':'';
   const list=auto.trades.filter(t=>!aShow||t.m===aShow).sort((a,b)=>(b.closeAt||Infinity)-(a.closeAt||Infinity)||b.openAt-a.openAt).slice(0,60);
   aRows=[];
-  $('alog').replaceChildren(...list.map(t=>{
+  $('alogname').textContent=aShow?METHODS[aShow].name+'만 보는 중':'';
+  $('alog').replaceChildren(...(list.length?[]:[el('p',{className:'dim',textContent:'신호가 나와서 들어가면 여기에 남아.'})]),...list.map(t=>{
     const open=t.exit===null, x=open?null:pNet(t,t.exit), pnl=el('b',{className:'num '+tone(x||0),textContent:open?'-':usdtS(x)});
     if(open) aRows.push([pnl,t]);
     return el('div',{className:'pcard'},el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`${METHODS[t.m].name} ${t.side>0?'롱':'숏'}`}),pnl),
@@ -2957,9 +2996,9 @@ function aDraw(){
 }
 
 /* ---------- 모의 기록 옮기기와 결과 복사 ---------- */
-// 모의 매매, 자동 연습, 자리 후보만 다룬다. 실제 매매일지, 자산, 가계부는 읽지도 바꾸지도 않는다
+// 모의 매매, 자동매매, 자리 후보만 다룬다. 실제 매매일지, 자산, 가계부는 읽지도 바꾸지도 않는다
 const MOVE_FILE='trading-note-practice', MOVE_KEPT='trading-note-practice-kept-';
-const mCounts=x=>`모의 매매 ${x.paper.trades.length}개, 자동 연습 ${x.auto.trades.length}개, 자리 후보 ${x.ideas.list.length}개`;
+const mCounts=x=>`모의 매매 ${x.paper.trades.length}개, 자동매매 ${x.auto.trades.length}개, 자리 후보 ${x.ideas.list.length}개`;
 const mNow=()=>({type:MOVE_FILE,version:1,savedAt:Date.now(),paper,auto,ideas});
 function mClean(raw){
   if(!raw||raw.type!==MOVE_FILE||raw.version!==1) throw Error('종류');
@@ -3029,7 +3068,7 @@ function mReport(){
   out.push(`청산 ${done.length}번${done.length?', '+rate(done):''}`);
   pOpen().forEach(t=>out.push(`- 들고 있음: ${shortName(t.product)} ${held(t)}`));
   last(done).forEach(t=>out.push(`- ${shortName(t.product)} ${ended(t)}`));
-  out.push('','[자동 연습]',auto.startAt?`${auto.on?'켜져 있음':'멈춤'}, ${pWhen(auto.startAt)}부터, ${fmt(auto.lev,0)}배, 손절 ${fmt(PLANS[auto.plan].stop*100)}% / 목표 ${fmt(PLANS[auto.plan].target*100)}%`:'아직 시작 안 함');
+  out.push('','[자동매매]',auto.startAt?`${auto.on?'켜져 있음':'멈춤'}, ${pWhen(auto.startAt)}부터, ${fmt(auto.lev,0)}배, 손절 ${fmt(PLANS[auto.plan].stop*100)}% / 목표 ${fmt(PLANS[auto.plan].target*100)}%`:'아직 시작 안 함');
   if(auto.startAt) for(const [m,x] of Object.entries(METHODS)){
     const all=auto.trades.filter(t=>t.m===m), l=all.filter(t=>t.exit!==null), o=all.find(t=>t.exit===null);
     out.push(`- ${x.name}: ${l.length}번${l.length?', '+rate(l):''}${o?`, 들고 있음 ${side(o)} ${fmt(o.entry,1)}${btc>0?` (${usdtS(pNet(o,btc))})`:''}`:''}`);
