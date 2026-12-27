@@ -119,6 +119,10 @@ dialog::backdrop{background:#0009}
 #autobox,#atablebox,#ideabox,#movebox,#handbox{grid-column:1/-1}
 #hand{margin:0;border:0;padding:0}
 #asum{border-bottom:0;padding-bottom:0}
+#anow{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#anow>div{flex:1 1 145px;border:1px solid var(--line);border-left:5px solid var(--dim);border-radius:6px;padding:6px 10px;font-size:13px}
+#anow>.long{border-left-color:var(--up)} #anow>.short{border-left-color:var(--down)}
+#anow b{font-size:16px}
 .phead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px}
 .plev{margin-left:8px;padding:2px 7px;border:1px solid;border-radius:6px;font-size:14px}
 .ppnl{font-size:18px}
@@ -149,6 +153,8 @@ body.fullon{overflow:hidden}
   padding:6px max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));display:flex;flex-direction:column}
 .full #chart{flex:1;height:auto;min-height:0;margin:6px 0 0}
 .full #pchart{flex:1;height:auto;min-height:0;margin:6px 0 0}
+.full #anow{flex-wrap:nowrap;overflow-x:auto;margin-top:4px}
+.full #anow>div{flex:1 0 190px}
 .full>.dim,.full #symnote,.full #indbox,.full #addchart,.full #delchart{display:none}
 .full #modebar{margin-bottom:6px}
 .full .bar{gap:6px;margin:0}
@@ -280,7 +286,8 @@ body.fullon{overflow:hidden}
     <p class="dim" id="pnas" hidden>NAS100은 바이비트 시세를 받을 수 없어서 24시간 열려 있는 다른 나스닥100 선물 가격으로 체결해.</p>
     <p class="warn" id="pstale" hidden>시세가 잠시 끊겼어. 지금 보이는 가격은 옛날 가격일 수 있어.</p>
     <p class="warn" id="ppickhint" hidden></p>
-    <p class="dim">화살표는 들어간 자리(위쪽 화살표 롱, 아래쪽 화살표 숏), 점은 나온 자리야(초록 이익, 빨강 손실). 방식별 성적에서 이름을 누르면 그 방식만 글자와 함께 보여.</p>
+    <p class="dim">초록 위쪽 화살표는 롱, 빨강 아래쪽 화살표는 숏으로 들어간 자리야. 점은 나온 자리고 초록은 이익, 빨강은 손실이야. 방식별 성적에서 이름을 누르면 그 방식만 글자와 함께 보여.</p>
+    <div id="anow" class="num"></div>
     <div id="pchart"></div>
     <div id="idetail" hidden></div>
   </section>
@@ -2377,20 +2384,21 @@ function pMarks(){
   // 자동매매를 먼저 보여준다. 직접 한 것은 맨 아래 칸을 펼쳤을 때만 섞는다
   for(const t of (aShow?auto.trades.filter(t=>t.m===aShow):[...auto.trades,...iTrades().filter(c=>!c.sigAt),...($('hand').open?paper.trades:[])]).filter(t=>t.product===me.symbol)){
     const name=(t.m?METHODS[t.m].short+' ':t.state?'후보 ':'')+(t.side>0?'롱':'숏'), a=at(t.openAt), b=t.exit===null?null:at(t.closeAt), below=t.side>0, quiet=t.m&&!aShow; // 네 방식을 다 보여줄 때는 글자가 겹쳐서 모양만
-    if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color.entry,text:quiet?'':name+' 진입'});
+    if(a!==null) out.push({time:a,position:below?'belowBar':'aboveBar',shape:below?'arrowUp':'arrowDown',color:me.color[pSideColor(t)],text:quiet?'':name+' 진입'});
     if(b!==null) out.push({time:b,position:below?'aboveBar':'belowBar',shape:'circle',color:pNet(t,t.exit)>0?me.color.target:me.color.stop,text:quiet?'':t.by==='직접 청산'?name+' 청산':`${name} ${t.by}`});
   }
   me.marks.setMarkers(out.sort((a,b)=>a.time-b.time));
   pLines();
 }
+const pSideColor=t=>t.side>0?'target':'stop'; // 롱은 초록, 숏은 빨강
 function pLines(){
   const me=pChart;
   if(!me||!me.candle) return;
-  me.lines.forEach(l=>me.candle.removePriceLine(l));me.lines=[];
+  me.lines.forEach(l=>me.candle.removePriceLine(l));me.lines=[];me.held=[];
   const add=(price,kind,title,style)=>{if(price>0)me.lines.push(me.candle.createPriceLine({price,color:me.color[kind],lineWidth:style?1:2,lineStyle:style,axisLabelVisible:true,title}))};
-  for(const t of [...pOpen(),...iActive().filter(c=>c.state==='in')].filter(t=>t.product===me.symbol)){add(t.entry,'entry',(t.state?'후보 ':'')+(t.side>0?'롱':'숏'),0);add(t.stop,'stop','손절',0);add(t.target,'target','목표',0)}
+  for(const t of [...pOpen(),...iActive().filter(c=>c.state==='in')].filter(t=>t.product===me.symbol)){add(t.entry,pSideColor(t),(t.state?'후보 ':'')+(t.side>0?'롱':'숏'),0);add(t.stop,'stop','손절',1);add(t.target,'target','목표',1)}
   // 자동매매는 진입가만 긋고, 방식을 하나 고르면 그 방식의 손절과 목표도 긋는다
-  for(const t of auto.trades.filter(t=>t.exit===null&&t.product===me.symbol&&(!aShow||t.m===aShow))){add(t.entry,'entry',METHODS[t.m].short+(t.side>0?' 롱':' 숏'),0);if(aShow){add(t.stop,'stop','손절',0);add(t.target,'target','목표',0)}}
+  for(const t of auto.trades.filter(t=>t.exit===null&&t.product===me.symbol&&(!aShow||t.m===aShow))){add(t.entry,pSideColor(t),aTitle(t),0);me.held.push([me.lines[me.lines.length-1],t]);if(aShow){add(t.stop,'stop','손절',1);add(t.target,'target','목표',1)}}
   const o=pRead();add(o.stop,'stop','넣을 손절',2);add(o.target,'target','넣을 목표',2);
 }
 /* ---------- 자리 후보: 롱·숏 자리를 적어 두고 채점 ---------- */
@@ -2809,7 +2817,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)iTick()});
 
 /* ---------- 자동매매: 네 방식을 같은 조건으로 가상 매매 ---------- */
 // 직접 하는 모의 매매와도 따로 저장한다. 끝난 5분봉만 차례로 읽어서, 창을 닫아 둔 동안의 신호도 다시 열면 채워진다
-const AUTO_KEY='trading-note-auto-v1', AUTO_MARGIN=100, AUTO_MAX=2000, MIN5=3e5, AUTO_WARM=400;
+const AUTO_KEY='trading-note-auto-v1', AUTO_START=1000, AUTO_MARGIN=100, AUTO_MAX=2000, MIN5=3e5, AUTO_WARM=400;
 const METHODS={
   ema:{name:'평균선 추세',short:'평균선',why:s=>s>0?'5분봉 짧은 평균선(9)이 긴 평균선(21) 위로 올라감. 15분봉도 오름세':'5분봉 짧은 평균선(9)이 긴 평균선(21) 아래로 내려감. 15분봉도 내림세'},
   bb:{name:'볼린저밴드 돌파',short:'볼린저',why:s=>s>0?'5분봉이 볼린저밴드 위쪽 띠를 뚫고 끝남':'5분봉이 볼린저밴드 아래쪽 띠를 뚫고 끝남'},
@@ -2944,13 +2952,21 @@ function aTick(){
   for(const [c,t] of aCells)c.textContent=(t.side>0?'롱 ':'숏 ')+(p>0?usdtS(pNet(t,p)):'');
   for(const [b,t] of aRows){const x=p>0?pNet(t,p):null;b.textContent=x===null?'-':usdtS(x);b.className='num '+tone(x||0)}
 }
-// 맨 위 요약. 전체 손익은 끝난 매매에 들고 있는 것의 지금 손익(비용 뺌)을 더한 값
+// 가상 자산 = 시작 금액 1,000 + 끝난 매매 손익 + 들고 있는 것의 지금 손익(모두 비용 뺌). 보여주기만 하고 진입 규칙과 수량에는 쓰지 않는다
+const aPct=(t,p)=>pct(pGross(t,p)/pMargin(t)*100);
+const aTitle=t=>METHODS[t.m].short+(t.side>0?' 롱':' 숏')+(pPrices[t.product]>0?' '+aPct(t,pPrices[t.product]):'');
 function aSum(p){
   const done=auto.trades.filter(t=>t.exit!==null), open=auto.trades.filter(t=>t.exit===null), n=done.length, wins=done.filter(t=>pNet(t,t.exit)>0).length;
-  const sum=done.reduce((s,t)=>s+pNet(t,t.exit),0), live=open.length&&!(p>0)?null:open.reduce((s,t)=>s+pNet(t,p),0);
+  const sum=done.reduce((s,t)=>s+pNet(t,t.exit),0), all=open.length&&!(p>0)?null:sum+open.reduce((s,t)=>s+pNet(t,p),0);
+  const now=all===null?'-':usdt(AUTO_START+all), diff=all===null?'-':`${usdtS(all)} (${pct(all/AUTO_START*100)})`;
   const box=(name,text,v=0)=>el('div',{},el('span',{className:'dim',textContent:name}),el('b',{className:tone(v),textContent:text}));
-  $('asum').replaceChildren(box('지금까지 전체 손익',live===null?'-':usdtS(sum+live),live===null?0:sum+live),box('끝난 매매 손익',n?usdtS(sum):'-',sum),
+  $('asum').replaceChildren(box(`지금 가상 자산 (${fmt(AUTO_START,0)} USDT로 시작)`,now),box('처음보다',diff,all||0),box('끝난 매매 손익',n?usdtS(sum):'-',sum),
     box('승률',n?`${fmt(wins/n*100,1)}%`:'-'),box('끝난 매매',`${n}번${n?` (이김 ${wins}번)`:''}`));
+  $('anow').replaceChildren(el('div',{},el('span',{className:'dim',textContent:`가상 자산 (시작 ${fmt(AUTO_START,0)})`}),el('br'),el('b',{textContent:now}),el('br'),el('span',{className:tone(all||0),textContent:diff})),
+    ...open.map(t=>el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${METHODS[t.m].short}, 진입 ${fmt(t.entry,1)}`,el('br'),
+      el('b',{className:p>0?tone(pGross(t,p)):'',textContent:p>0?aPct(t,p):'-'}),el('br'),el('span',{className:'dim',textContent:p>0?`비용 빼고 ${usdtS(pNet(t,p))}`:''}))),
+    ...(open.length?[]:[el('div',{},el('span',{className:'dim',textContent:'지금 들고 있는 포지션이 없어.'}))]));
+  if(pChart&&pChart.held&&p>0) for(const [l,t] of pChart.held) l.applyOptions({title:aTitle(t)});
 }
 function aDraw(){
   const f=$('aform').elements, begun=auto.trades.length>0||auto.on;
