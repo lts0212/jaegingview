@@ -2953,8 +2953,9 @@ function aTick(){
   for(const [b,t] of aRows){const x=p>0?pNet(t,p):null;b.textContent=x===null?'-':usdtS(x);b.className='num '+tone(x||0)}
 }
 // 가상 자산 = 시작 금액 1,000 + 끝난 매매 손익 + 들고 있는 것의 지금 손익(모두 비용 뺌). 보여주기만 하고 진입 규칙과 수량에는 쓰지 않는다
-const aPct=(t,p)=>pct(pGross(t,p)/pMargin(t)*100);
-const aTitle=t=>METHODS[t.m].short+(t.side>0?' 롱':' 숏')+(pPrices[t.product]>0?' '+aPct(t,pPrices[t.product]):'');
+const aQty=t=>`${fmt(t.qty,3)}\u00a0${PRODUCTS[t.product].unit}`;
+// 차트 선 이름. 금액은 비용을 빼기 전 손익이고, 폰에서 봉을 덜 가리게 USDT는 적지 않는다
+const aTitle=t=>`${METHODS[t.m].short} ${t.side>0?'롱':'숏'} ${aQty(t)}`+(pPrices[t.product]>0?' '+usdtS(pGross(t,pPrices[t.product])).replace(' USDT',''):'');
 function aSum(p){
   const done=auto.trades.filter(t=>t.exit!==null), open=auto.trades.filter(t=>t.exit===null), n=done.length, wins=done.filter(t=>pNet(t,t.exit)>0).length;
   const sum=done.reduce((s,t)=>s+pNet(t,t.exit),0), all=open.length&&!(p>0)?null:sum+open.reduce((s,t)=>s+pNet(t,p),0);
@@ -2964,8 +2965,8 @@ function aSum(p){
     box('승률',n?`${fmt(wins/n*100,1)}%`:'-'),box('끝난 매매',`${n}번${n?` (이김 ${wins}번)`:''}`));
   $('anow').replaceChildren(el('div',{},el('span',{className:'dim',textContent:`가상 자산 (시작 ${fmt(AUTO_START,0)})`}),el('br'),el('b',{textContent:now}),el('br'),el('span',{className:tone(all||0),textContent:diff}),
       el('br'),el('span',{className:'dim',textContent:`진입 ${n+open.length}번 (끝남 ${n}, 들고 있음 ${open.length})`})),
-    ...open.map(t=>el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${METHODS[t.m].short}`,el('br'),`${fmt(t.qty,3)} ${PRODUCTS[t.product].unit}, 진입 ${fmt(t.entry,1)}`,el('br'),
-      el('b',{className:p>0?tone(pGross(t,p)):'',textContent:p>0?aPct(t,p):'-'}),el('br'),el('span',{className:'dim',textContent:p>0?`비용 빼고 ${usdtS(pNet(t,p))}`:''}))),
+    ...open.map(t=>el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${METHODS[t.m].short}, ${aQty(t)}`,el('br'),
+      el('b',{className:p>0?tone(pGross(t,p)):'',textContent:p>0?usdtS(pGross(t,p)):'-'}),el('br'),el('span',{className:'dim',textContent:p>0?`비용 빼고 ${usdtS(pNet(t,p))}`:''}))),
     ...(open.length?[]:[el('div',{},el('span',{className:'dim',textContent:'지금 들고 있는 포지션이 없어.'}))]));
   if(pChart&&pChart.held&&p>0) for(const [l,t] of pChart.held) l.applyOptions({title:aTitle(t)});
 }
