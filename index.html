@@ -272,10 +272,14 @@ body.fullon{overflow:hidden}
 <main id="paper" hidden>
   <section id="kkbox" aria-labelledby="kkh">
     <div class="row head" style="margin-bottom:4px"><h2 id="kkh">클깅이 방식 (가상)</h2><span class="dim" id="kkstate"></span></div>
-    <p class="dim">비트코인 1시간봉에서 평균선, 볼린저밴드, RSI, MACD 신호 중 하나라도 나오면 들어가. 롱과 숏 신호가 같이 나오면 쉬고, 한 번에 한 포지션만 들어. 하루 평균 1.5번쯤이라 0번이나 4번인 날도 있어. 1,000 USDT로 시작하고, 100 아래로 떨어지면 파산으로 세고 멈춰.</p>
+    <p class="dim">비트코인 1시간봉에서 평균선, 볼린저밴드, RSI, MACD 신호 중 하나라도 나오면 들어가. 롱과 숏 신호가 같이 나오면 쉬고, 한 번에 한 포지션만 들어. 하루 평균 1.5번쯤이라 0번이나 4번인 날도 있어. 자산이 2,000이 되면 500을 환전하고, 환전한 돈이 1,000 쌓이면 3,000마다 1,000을 환전해. 100 아래로 떨어지면 파산으로 세고 멈춰서, 다음 판을 얼마로 시작할지 물어봐.</p>
     <p class="warn" id="kkfail" hidden>시세를 못 받아서 클깅이 방식이 밀렸어. 다시 받으면 밀린 것부터 채울게.</p>
     <div id="kkacc" class="num"></div>
     <div id="kkover"></div>
+    <div id="kkask" style="margin-top:12px" hidden>
+      <label class="f" style="max-width:220px">다음 판 시작 금액 (USDT)<input id="kkput" type="number" min="200" max="100000" step="any" inputmode="decimal" value="1000"></label>
+      <p class="dim num" id="kksplit" style="margin:6px 0 0"></p>
+    </div>
     <details style="margin-top:12px"><summary>규칙, 지난 판, 멈추기</summary>
       <p class="dim" style="margin-top:8px">50배, 손절 1.3%, 목표 2.6%, 24시간 안에 안 끝나면 그때 가격에 청산해. 수량은 자산이 500 이하면 증거금으로 60%를 쓰고, 500을 넘으면 0.5~6 BTC 안에서 잡아. 손절 한 번에 자산의 약 43%를 잃는 큰 수량이야. 손익은 왕복 비용 0.15%를 뺀 값이고, 지난 1년 시세에서는 한 번 평균이 0%쯤이고 파산이 30번쯤 나왔어. 벌려는 게 아니라 정보를 모으는 규칙이야.</p>
       <div id="kkbtn"><button type="button" id="kkgo" style="margin-top:8px"></button></div>
@@ -3037,9 +3041,10 @@ function aDraw(){
 
 /* ---------- 클깅이 방식: 1시간봉 네 신호 중 아무거나, 1,000으로 시작해 파산하면 다음 판 ---------- */
 // sig는 어떤 신호로 들어갔는지. sig가 없는 기록은 처음 규칙(4시간봉 MACD, 최대 48시간)으로 들어간 것
+// cash: 환전한 기록(판, 때, 금액). starts: 2번째 판부터의 시작 금액(amount)과 그중 새로 넣은 돈(fresh)
 // 네 방식과 따로 저장한다. r은 몇 번째 판인지. 지난 판의 매매도 지우지 않는다. 실제 주문은 없다
 const KK_KEY='trading-note-claude-v1', KK_LEV=50, KK_STOP=.013, KK_TARGET=.026, KK_HOURS=24, KK_OLD_HOURS=48, KK_WARM=400, KK_BUST=100, KK_BAR=36e5;
-const kkNew=()=>({version:1,on:false,bust:false,round:1,startAt:null,cursor:0,trades:[]});
+const kkNew=()=>({version:1,on:false,bust:false,round:1,startAt:null,cursor:0,trades:[],cash:[],starts:[]});
 function cleanKk(raw){
   if(!raw||raw.version!==1||!Array.isArray(raw.trades)||!finite(raw.cursor)) throw Error('형식이 다름');
   const out=kkNew();
@@ -3047,6 +3052,9 @@ function cleanKk(raw){
   if(round(raw.round)) out.round=raw.round;
   out.trades=raw.trades.map(t=>{if(!t||!round(t.r)||t.r>out.round)throw Error('판');return {...cleanTrade(t),r:t.r,best:num(t.best),gap:num(t.gap),range:num(t.range),sig:Array.isArray(t.sig)?t.sig.filter(m=>Object.hasOwn(METHODS,m)):null}});
   out.bust=raw.bust===true;
+  const list=(v,ok)=>{if(v===undefined)return [];if(!Array.isArray(v)||!v.every(x=>x&&round(x.r)&&x.r<=out.round&&ok(x)))throw Error('환전 기록');return v};
+  out.cash=list(raw.cash,x=>finite(x.at)&&finite(x.amount)&&x.amount>0).map(({r,at,amount})=>({r,at,amount}));
+  out.starts=list(raw.starts,x=>finite(x.amount)&&x.amount>0&&finite(x.fresh)&&x.fresh>=0&&x.fresh<=x.amount).map(({r,amount,fresh})=>({r,amount,fresh}));
   out.startAt=finite(raw.startAt)?raw.startAt:null;out.cursor=raw.cursor;out.on=raw.on===true&&out.startAt!==null&&!out.bust;
   return out;
 }
@@ -3065,7 +3073,15 @@ function saveKk(){
 }
 addEventListener('storage',e=>{if(e.key===KK_KEY){kk=loadKk();if(view==='paper'){kDraw();pMarks()}}});
 const kOpen=()=>kk.trades.filter(t=>t.exit===null);
-const kMoney=(s,r=s.round)=>s.trades.reduce((m,t)=>t.r===r&&t.exit!==null?m+pNet(t,t.exit):m,AUTO_START);
+const kStart=(s,r)=>s.starts.find(x=>x.r===r)||{r,amount:AUTO_START,fresh:AUTO_START};
+const kCashed=(s,r)=>s.cash.reduce((m,x)=>r===undefined||x.r===r?m+x.amount:m,0);
+const kMoney=(s,r=s.round)=>s.trades.reduce((m,t)=>t.r===r&&t.exit!==null?m+pNet(t,t.exit):m,kStart(s,r).amount-kCashed(s,r));
+const kRounds=s=>Array.from({length:s.round},(_,i)=>i+1);
+// 새로 넣은 돈과, 지금 쌓여 있는 환전한 돈. 끝난 판에 남은 돈도 환전한 돈에 더하고, 다음 판에 쓴 만큼 뺀다
+const kPut=s=>kRounds(s).reduce((m,r)=>m+kStart(s,r).fresh,0);
+const kPile=s=>kRounds(s).reduce((m,r)=>m-(kStart(s,r).amount-kStart(s,r).fresh)+(r<s.round?kMoney(s,r):0),kCashed(s));
+// 소수 계산 때문에 딱 1,000이 999.9999로 나올 수 있어서 0.01만큼 봐준다
+const kCashRule=s=>kPile(s)<999.99?{at:2000,amount:500}:{at:3000,amount:1000};
 // 자산보다 많은 증거금은 못 쓴다
 function kQty(money,entry){
   const step=PRODUCTS.BTCUSDT.step;let q=money*.6*KK_LEV/entry;
@@ -3113,6 +3129,7 @@ function kStep(s,ks,hs,now){
       if(!hit) continue;
       Object.assign(t,{exit:hit.price,by:hit.by,closeAt:end-1});
       if(kMoney(s)<KK_BUST){s.on=false;s.bust=true}
+      else for(let c=kCashRule(s);kMoney(s)>=c.at;c=kCashRule(s)) s.cash.push({r:s.round,at:t.closeAt,amount:c.amount});
     }
     if(side&&s.on&&!s.trades.some(t=>t.exit===null)){
       const entry=ks[i+1].o, stop=near(entry*(1-side*KK_STOP)), target=near(entry*(1+side*KK_TARGET));
@@ -3146,22 +3163,38 @@ $('kkgo').onclick=async()=>{
   if(kk.on){kk.on=false;saveKk();kDraw();toast('새로 들어가는 걸 멈췄어. 들고 있는 건 끝날 때까지 지켜볼게.');return}
   if(kk.startAt===null) kk.startAt=Date.now();
   else if(kk.bust){
-    if(!confirm(`${kk.round}번째 판의 실패 요인을 확인했어? 1,000 USDT로 ${kk.round+1}번째 판을 시작할게. 지난 판 기록은 그대로 남아.`)) return;
-    kk.round++;kk.bust=false;
+    const x=kSplit();
+    if(!x){toast('시작 금액은 200~100,000 USDT로 넣어 줘.');return}
+    if(!confirm(`${kk.round}번째 판의 실패 요인을 확인했어? ${usdt(x.amount)}로 ${kk.round+1}번째 판을 시작할게 (환전한 돈에서 ${usdt(x.amount-x.fresh)}, 새로 넣는 돈 ${usdt(x.fresh)}). 지난 판 기록은 그대로 남아.`)) return;
+    kk.round++;kk.bust=false;kk.starts.push({r:kk.round,...x});
   }else await kRun(); // 멈춰 둔 동안의 신호로는 들어가지 않는다
   kk.cursor=Math.max(kk.cursor,Math.floor(Date.now()/MIN5)*MIN5);kk.on=true;
   if(saveKk()) toast('클깅이 방식을 시작했어. 1시간봉 신호가 나오면 가상으로 들어갈게.');
   kDraw();
 };
+// 다음 판 시작 금액. 환전한 돈(파산하고 남은 돈 포함)을 먼저 쓰고 모자란 만큼만 새로 넣은 돈으로 센다
+const kHave=()=>Math.max(0,kPile(kk)+kMoney(kk));
+function kSplit(){
+  const amount=Number($('kkput').value);
+  return amount>=200&&amount<=100000?{amount,fresh:Math.max(0,amount-kHave())}:null;
+}
+function kAsk(){
+  const x=kSplit();
+  $('kksplit').textContent=`쓸 수 있는 환전한 돈 ${usdt(kHave())}. `+(x?`환전한 돈에서 ${usdt(x.amount-x.fresh)}, 새로 넣는 돈 ${usdt(x.fresh)}`:'200~100,000 USDT로 넣어 줘.');
+}
+$('kkput').oninput=kAsk;
 const kTitle=()=>{const t=kOpen()[0], p=pPrices.BTCUSDT;return `클깅이 ${t.side>0?'롱':'숏'} ${aQty(t)}`+(p>0?' '+usdtS(pGross(t,p)).replace(' USDT',''):'')};
 const kBusts=()=>kk.round-1+(kk.bust?1:0);
 const kSig=t=>t.sig?t.sig.map(m=>METHODS[m].short).join(', '):'4시간봉 MACD';
 function kTick(){
-  const p=pPrices.BTCUSDT, t=kOpen()[0], done=kk.trades.filter(t=>t.r===kk.round&&t.exit!==null), money=kMoney(kk), now=t?(p>0?money+pNet(t,p):null):money, diff=now===null?0:now-AUTO_START;
+  const p=pPrices.BTCUSDT, t=kOpen()[0], done=kk.trades.filter(t=>t.r===kk.round&&t.exit!==null), money=kMoney(kk), now=t?(p>0?money+pNet(t,p):null):money, diff=now===null?0:now+kCashed(kk,kk.round)-kStart(kk,kk.round).amount;
+  const pile=kPile(kk), put=kPut(kk), real=now===null?0:now+pile-put, rule=kCashRule(kk), times=kk.cash.length;
   const dim=x=>el('span',{className:'dim',textContent:x});
   const cards=()=>[
-    el('div',{},dim(`${kk.round}번째 판 자산 (시작 ${fmt(AUTO_START,0)})`),el('br'),el('b',{textContent:now===null?'-':usdt(now)}),el('br'),
-      el('span',{className:tone(diff),textContent:now===null?'-':`${usdtS(diff)} (${pct(diff/AUTO_START*100)})`}),el('br'),dim(`끝난 매매 ${done.length}번 (이김 ${done.filter(t=>pNet(t,t.exit)>0).length}번)`)),
+    el('div',{},dim(`${kk.round}번째 판 자산 (시작 ${fmt(kStart(kk,kk.round).amount,0)})`),el('br'),el('b',{textContent:now===null?'-':usdt(now)}),el('br'),
+      el('span',{className:tone(diff),textContent:now===null?'-':`${usdtS(diff)} (${pct(diff/kStart(kk,kk.round).amount*100)})`}),el('br'),dim(`끝난 매매 ${done.length}번 (이김 ${done.filter(t=>pNet(t,t.exit)>0).length}번)`)),
+    el('div',{},dim('환전한 돈'),el('br'),el('b',{textContent:usdt(pile)}),el('br'),dim(`환전 ${times}번. 자산이 ${fmt(rule.at,0)}이 되면 ${fmt(rule.amount,0)} 환전`)),
+    el('div',{},dim('진짜 손익 (자산 + 환전한 돈 - 넣은 돈)'),el('br'),el('b',{className:tone(real),textContent:now===null?'-':usdtS(real)}),el('br'),dim(`지금까지 넣은 돈 ${usdt(put)}`)),
     el('div',{},dim('파산한 횟수'),el('br'),el('b',{className:kBusts()?'down':'',textContent:`${kBusts()}번`}),el('br'),dim(`모두 합쳐 매매 ${kk.trades.filter(t=>t.exit!==null).length}번`)),
     t?el('div',{className:t.side>0?'long':'short'},el('span',{className:t.side>0?'up':'down',textContent:`${t.side>0?'롱':'숏'} ${fmt(t.lev,0)}배`}),` ${aQty(t)}`,el('br'),dim(`신호: ${kSig(t)}`),el('br'),
         el('b',{className:p>0?tone(pGross(t,p)):'',textContent:p>0?usdtS(pGross(t,p)):'-'}),el('br'),dim(p>0?`비용 빼고 ${usdtS(pNet(t,p))}`:''),el('br'),dim(`진입 ${fmt(t.entry,1)}, 손절 ${fmt(t.stop,1)}, 목표 ${fmt(t.target,1)}`))
@@ -3173,14 +3206,14 @@ function kTick(){
 function kWhy(r){
   const l=kk.trades.filter(t=>t.r===r&&t.exit!==null).sort((a,b)=>a.openAt-b.openAt), net=t=>pNet(t,t.exit), sum=f=>l.reduce((s,t)=>s+f(t),0), n=k=>l.filter(t=>t.by===k).length;
   if(!l.length) return [];
-  let run=0, worst=0, peak=AUTO_START, m=AUTO_START;
-  for(const t of l){run=net(t)>0?0:run+1;worst=Math.max(worst,run);m+=net(t);peak=Math.max(peak,m)}
+  let run=0, worst=0, m=kStart(kk,r).amount, peak=m;
+  for(const t of l){run=net(t)>0?0:run+1;worst=Math.max(worst,run);m+=net(t);peak=Math.max(peak,m);for(const x of kk.cash)if(x.r===r&&x.at===t.closeAt)m-=x.amount}
   const score=x=>x.length?`${x.length}번 중 ${x.filter(t=>net(t)>0).length}번 이김, ${usdtS(x.reduce((s,t)=>s+net(t),0))}`:'없음';
   // 두 신호가 같이 나온 매매는 양쪽에 다 센다
   const bySig=Object.entries(METHODS).map(([m,x])=>[x.short,l.filter(t=>t.sig&&t.sig.includes(m))]).filter(x=>x[1].length).map(([n,x])=>`${n} 신호: ${score(x)}`);
   const lost=l.filter(t=>net(t)<=0), near=lost.filter(t=>t.best>=1.3).length, side=s=>{return score(l.filter(t=>t.side===s))};
   const avg=(x,k)=>{const v=x.filter(t=>t.sig).map(t=>t[k]).filter(finite);return v.length?fmt(v.reduce((a,b)=>a+Math.abs(b),0)/v.length)+'%':'-'}, won=l.filter(t=>net(t)>0);
-  return [`${pWhen(l[0].openAt)}부터 ${pWhen(l[l.length-1].closeAt)}까지, 매매 ${l.length}번, 가장 많을 때 ${usdt(peak)}`,
+  return [`${pWhen(l[0].openAt)}부터 ${pWhen(l[l.length-1].closeAt)}까지, 매매 ${l.length}번, ${usdt(kStart(kk,r).amount)}로 시작, 가장 많을 때 ${usdt(peak)}, 환전 ${usdt(kCashed(kk,r))}`,
     `끝난 이유: 손절 ${n('손절')}번, 목표 ${n('목표')}번, 시간 끝 ${n('시간 끝')}번${n(LIQ)?`, 강제 청산 ${n(LIQ)}번`:''}. 연속으로 진 건 최대 ${worst}번`,
     `롱: ${side(1)}`,`숏: ${side(-1)}`,...bySig,`비용으로 나간 돈: ${usdt(sum(t=>pGross(t,t.exit)-net(t)))}`,
     `진 ${lost.length}번 중 ${near}번은 한때 1.3% 넘게 이기고 있었어`,
@@ -3192,7 +3225,8 @@ function kDraw(){
   $('kkstate').textContent=kk.on?`켜져 있어. ${pWhen(kk.startAt)}부터, 다음 신호 확인 ${pWhen((Math.floor(Date.now()/KK_BAR)+1)*KK_BAR)}`:kk.bust?`${kk.round}번째 판 파산`:kk.startAt?'멈춰 있어':'아직 시작 안 함';
   // 파산하면 버튼을 실패 요인 바로 아래로 옮겨서 보고 나서 누르게 한다
   const card=r=>el('div',{className:'pcard'},el('b',{textContent:`${r}번째 판 실패 요인`}),...kWhy(r).map(x=>el('p',{className:'dim num',style:'margin:4px 0 0',textContent:x})));
-  if(kk.bust){$('kkover').replaceChildren(card(kk.round),$('kkgo'))}
+  $('kkask').hidden=!kk.bust;
+  if(kk.bust){$('kkover').replaceChildren(card(kk.round));$('kkask').append($('kkgo'));kAsk()}
   else{$('kkbtn').append($('kkgo'));$('kkover').replaceChildren()}
   const past=Array.from({length:kk.round-1},(_,i)=>card(i+1)).reverse();
   const list=[...kk.trades].sort((a,b)=>b.openAt-a.openAt).slice(0,60);
@@ -3286,7 +3320,7 @@ function mReport(){
   }
   out.push('','[클깅이 방식]',kk.startAt?`${kk.on?'켜져 있음':'멈춤'}, ${pWhen(kk.startAt)}부터`:'아직 시작 안 함');
   if(kk.startAt){
-    out.push(`${kk.round}번째 판, 자산 ${usdt(kMoney(kk))}, 파산 ${kBusts()}번`);
+    out.push(`${kk.round}번째 판, 자산 ${usdt(kMoney(kk))}, 환전한 돈 ${usdt(kPile(kk))} (환전 ${kk.cash.length}번), 넣은 돈 ${usdt(kPut(kk))}, 진짜 손익 ${usdtS(kMoney(kk)+kPile(kk)-kPut(kk))} (들고 있는 것 빼고), 파산 ${kBusts()}번`);
     kOpen().forEach(t=>out.push(`- 들고 있음: ${held(t)}`));
     for(let r=kk.round;r>0;r--) if(kWhy(r).length) out.push(`${r}번째 판`,...kWhy(r).map(x=>'- '+x));
   }
