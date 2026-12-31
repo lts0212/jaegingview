@@ -309,7 +309,7 @@ body.fullon{overflow:hidden}
     <p class="dim" id="pnas" hidden>NAS100은 바이비트 시세를 받을 수 없어서 24시간 열려 있는 다른 나스닥100 선물 가격으로 체결해.</p>
     <p class="warn" id="pstale" hidden>시세가 잠시 끊겼어. 지금 보이는 가격은 옛날 가격일 수 있어.</p>
     <p class="warn" id="ppickhint" hidden></p>
-    <p class="dim">초록 위쪽 화살표는 롱, 빨강 아래쪽 화살표는 숏으로 들어간 자리야. 점은 나온 자리고 초록은 이익, 빨강은 손실이야.</p>
+    <p class="dim">초록 위쪽 화살표는 롱, 빨강 아래쪽 화살표는 숏으로 들어간 자리야. 점은 나온 자리고 초록은 이익, 빨강은 손실이야. ◆는 신호가 확정된 자리고, 끝나면 옆에 ✓(이익)나 ✕(손실)가 붙어. ◆를 누르면 자세히 나와.</p>
     <div id="know" class="num"></div>
     <div id="pchart"></div>
     <div id="idetail" hidden></div>
@@ -2778,19 +2778,22 @@ function iLive(){
     else top.textContent=p>c.hi?`${fmt((p/c.hi-1)*100)}% 내려오면 닿음`:p<c.lo?`${fmt((c.lo/p-1)*100)}% 올라가면 닿음`:'지금 가격대 안';
   }
 }
-// 다이아몬드 자리(화면 좌표). 확정된 15분봉이 끝나는 봉에 붙인다. 같은 봉에 여러 개면 바깥쪽으로 쌓는다
+// 자리 후보와 클깅이 매매의 다이아몬드. won: 끝난 결과(이익이면 true, 손실이면 false), 아직이면 null
+const iGems=()=>[...ideas.list.filter(c=>c.sigAt).map(c=>({c,at:c.sigAt,won:c.res?c.res==='목표':null,gap:16})),
+  // 클깅이 매매는 화살표와 글자가 바로 옆에 있어서 더 바깥에 둔다
+  ...kk.trades.map(t=>({c:t,at:t.openAt,won:t.exit===null?null:pNet(t,t.exit)>0,gap:KK_GEM}))];
+// 다이아몬드 자리(화면 좌표). 확정된 봉이 끝나는 봉에 붙인다. 같은 봉에 여러 개면 바깥쪽으로 쌓는다
 function iSpots(me){
   const d=me.data, used={}, out=[];
-  for(const c of ideas.list){
-    if(!c.sigAt) continue;
-    const s=(c.sigAt-1)/1000+32400;
+  for(const {c,at,won,gap} of iGems()){
+    const s=(at-1)/1000+32400;
     if(!d.length||s<d[0].time) continue;
     let a=0, b=d.length-1;
     while(a<b){const m=(a+b+1)>>1;if(d[m].time<=s)a=m;else b=m-1}
     const x=me.chart.timeScale().timeToCoordinate(d[a].time), y=me.candle.priceToCoordinate(c.side>0?d[a].low:d[a].high), key=a+'/'+c.side;
     if(x===null||y===null) continue;
     const n=used[key]=(used[key]??-1)+1;
-    out.push({c,x,y:y+c.side*(16+n*18)});
+    out.push({c,won,x,y:y+c.side*(gap+n*18)});
   }
   return out;
 }
@@ -2800,12 +2803,19 @@ function iTap(me,point){
   iShown=near&&near[0]<=20?near[1]:'';iDetail();
 }
 function iDetail(){
-  const c=ideas.list.find(c=>c.id===iShown&&c.sigAt), box=$('idetail');
-  box.hidden=!c;
+  const c=ideas.list.find(c=>c.id===iShown&&c.sigAt), t=!c&&iShown?kk.trades.find(t=>t.id===iShown):null, box=$('idetail');
+  box.hidden=!c&&!t;
+  const row=(a,b,cls='')=>[el('dt',{textContent:a}),el('dd',{className:'num '+cls,textContent:b})];
+  const head=x=>el('div',{className:'row head',style:'margin:0'},el('b',{textContent:'◆ '+x}),el('button',{type:'button',textContent:'닫기',onclick(){iShown='';iDetail()}}));
+  if(t){
+    const x=t.exit===null?null:pNet(t,t.exit);
+    box.replaceChildren(head(`클깅이 ${sideName(t.side)} 신호 ${pWhen(t.openAt)}`),el('dl',{},...row('신호',kSig(t)),...row('진입가',fmt(t.entry,1)),...row('손절가',fmt(t.stop,1)),
+      ...row('익절',t.target?fmt(t.target,1):'이익 중에 추세가 꺾이면'),...row('결과',x===null?'들고 있는 중':`${x>0?'✓':'✕'} ${t.by} ${pWhen(t.closeAt)}, ${usdtS(x)}`,x===null?'':tone(x))));
+  }
   if(!c) return;
-  const x=c.state==='done'?pNet(c,c.exit):null, row=(a,b,cls='')=>[el('dt',{textContent:a}),el('dd',{className:'num '+cls,textContent:b})];
+  const x=c.state==='done'?pNet(c,c.exit):null;
   const result=c.state==='done'?`${c.res==='목표'?'✓ 목표 도착':c.res===LIQ?'✕ 강제 청산':'✕ 손절'} ${pWhen(c.closeAt)}, ${usdtS(x)}`:c.res?`${c.res==='목표'?'✓ 목표 도착':'✕ 손절'} (안 들어감)`:c.state==='passed'?'지나감':'아직 안 나옴';
-  box.replaceChildren(el('div',{className:'row head',style:'margin:0'},el('b',{textContent:`◆ ${sideName(c.side)} 확정 ${pWhen(c.sigAt)}`}),el('button',{type:'button',textContent:'닫기',onclick(){iShown='';iDetail()}})),
+  box.replaceChildren(head(`${sideName(c.side)} 확정 ${pWhen(c.sigAt)}`),
     el('dl',{},...row('진입가',c.entry?fmt(c.entry,1):`안 들어감 (${c.skip})`),...row('손절가',fmt(c.stop,1)),...row('목표가',fmt(c.target,1)),...row('결과',result,x===null?'':tone(x))));
 }
 // 차트 뒤에 까는 가격대 띠
@@ -2824,10 +2834,10 @@ function iBands(me,v){
   const gems={zOrder:()=>'top',renderer:()=>({draw:target=>target.useBitmapCoordinateSpace(s=>{
     const x=s.context, h=s.horizontalPixelRatio, r=s.verticalPixelRatio;
     for(const g of iSpots(me)){
-      const X=g.x*h, Y=g.y*r, a=7*r, won=g.c.res==='목표';
+      const X=g.x*h, Y=g.y*r, a=7*r, won=g.won;
       x.save();x.fillStyle=g.c.side>0?v('--up'):v('--down');x.strokeStyle=v('--panel');x.lineWidth=2*r;
       x.beginPath();x.moveTo(X,Y-a);x.lineTo(X+a,Y);x.lineTo(X,Y+a);x.lineTo(X-a,Y);x.closePath();x.stroke();x.fill();
-      if(g.c.res){x.fillStyle=won?v('--up'):v('--down');x.font=`bold ${Math.round(13*r)}px sans-serif`;x.textBaseline='middle';x.lineWidth=3*r;const m=won?'✓':'✕';x.strokeText(m,X+a+2*h,Y);x.fillText(m,X+a+2*h,Y)}
+      if(won!==null){x.fillStyle=won?v('--up'):v('--down');x.font=`bold ${Math.round(13*r)}px sans-serif`;x.textBaseline='middle';x.lineWidth=3*r;const m=won?'✓':'✕';x.strokeText(m,X+a+2*h,Y);x.fillText(m,X+a+2*h,Y)}
       x.restore();
     }
   })})};
@@ -3044,7 +3054,7 @@ function aDraw(){
 // 목표가가 없는(target이 null) 매매는 이익 중에 1시간봉 9/21 평균선이 반대로 꺾이면 끝낸다. 목표가가 있는 매매는 그전 규칙(목표 2.6%)으로 들어간 것이라 그대로 끝낸다
 // cash: 환전한 기록(판, 때, 금액). starts: 2번째 판부터의 시작 금액(amount)과 그중 새로 넣은 돈(fresh)
 // 네 방식과 따로 저장한다. r은 몇 번째 판인지. 지난 판의 매매도 지우지 않는다. 실제 주문은 없다
-const KK_KEY='trading-note-claude-v1', KK_LEV=50, KK_STOP=.013, KK_HOURS=24, KK_OLD_HOURS=48, KK_WARM=400, KK_BUST=100, KK_BAR=36e5;
+const KK_KEY='trading-note-claude-v1', KK_LEV=50, KK_STOP=.013, KK_HOURS=24, KK_OLD_HOURS=48, KK_WARM=400, KK_BUST=100, KK_BAR=36e5, KK_GEM=50;
 const kkNew=()=>({version:1,on:false,bust:false,round:1,startAt:null,cursor:0,trades:[],cash:[],starts:[]});
 function cleanKk(raw){
   if(!raw||raw.version!==1||!Array.isArray(raw.trades)||!finite(raw.cursor)) throw Error('형식이 다름');
@@ -3242,6 +3252,7 @@ function kDraw(){
       el('p',{className:'dim',style:'margin:0',textContent:`신호: ${kSig(t)}`}),
       el('p',{className:'dim num',textContent:`진입 ${pWhen(t.openAt)}, ${fmt(t.entry,1)}${x===null?'':` / 청산 ${pWhen(t.closeAt)}, ${fmt(t.exit,1)} (${t.by})`}`}));
   }));
+  if(iShown) iDetail();
   kTick();
 }
 
